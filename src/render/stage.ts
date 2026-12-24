@@ -60,6 +60,7 @@ export class Showroom {
   private key = ''; private turn = 0; private weaponTurn = 0; private now = 0; private spin = 0
   private dark = new THREE.Color(); private fog = new THREE.Fog('#000', 9, 24); private back: THREE.Color; private want: THREE.Color; private plate: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshPhysicalMaterial>; private neon: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>; private sides: THREE.DirectionalLight[]
   rect: Rect = { x: 0, y: 0, w: 1, h: 1 }
+  private tubes: THREE.InstancedMesh[] = []; private o = new THREE.Object3D(); private tint = new THREE.Color()
   drag = 0; tilt = 0.62; mode: 'top' | 'run' | 'capsule' | 'none' = 'top'
   private wantTilt = 0.62; private pop = 0
   private cap: THREE.Group | null = null; private capT = 0; private opened = false
@@ -71,7 +72,12 @@ export class Showroom {
     this.plate = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.4, 0.24, 96), new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.6 })); this.plate.position.y = -0.14; this.plate.receiveShadow = true; this.plate.castShadow = true
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#1c1e25', roughness: 0.45, metalness: 0.2 })); floor.position.y = -0.27; floor.receiveShadow = true
     this.neon = new THREE.Mesh(new THREE.TorusGeometry(2.42, 0.035, 8, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial()); this.neon.position.y = -0.2
-    this.scene.add(this.plate, floor, this.neon)
+    // Light tubes standing in a half circle behind the stand, and their reflection in the floor.
+    floor.renderOrder = -3
+    const tube = new THREE.CylinderGeometry(0.035, 0.035, 1, 8).translate(0, 0.5, 0)
+    this.tubes = [new THREE.InstancedMesh(tube, new THREE.MeshBasicMaterial(), 13), new THREE.InstancedMesh(tube, new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, side: THREE.DoubleSide }), 13)]
+    this.tubes[1].renderOrder = -2; for (const t of this.tubes) t.frustumCulled = false
+    this.scene.add(this.plate, floor, this.neon, ...this.tubes)
   }
   set(l: Loadout) {
     const key = JSON.stringify([l.w, l.a, l.t, l.c, l.m, l.look])
@@ -87,6 +93,11 @@ export class Showroom {
   private wasMode = ''
   draw(dt: number, st: Stage) {
     this.now += dt; this.back.lerp(this.want, Math.min(1, dt * 5)); this.plate.material.color.set('#1a1b20'); this.dark.copy(this.back).multiplyScalar(0.03); this.fog.color.copy(this.dark); this.neon.material.color.copy(this.back).multiplyScalar(4).addScalar(0.15); this.sides[0].color.copy(this.back).lerp(WHITE, 0.15); this.sides[1].color.copy(this.back).lerp(COLD, 0.6)
+    for (let i = 0; i < 13; i++) {
+      const a = Math.PI * (1.02 + (i / 12) * 0.96), h = 1.5 + 0.9 * Math.sin(this.now * 0.9 + i * 0.8), k = 1.1 + 0.9 * Math.sin(this.now * 0.9 + i * 0.8 + 0.6)
+      for (const [j, t] of this.tubes.entries()) { this.o.position.set(Math.cos(a) * 4.7, -0.27, Math.sin(a) * 4.7); this.o.scale.set(1, j ? -h * 0.8 : h, 1); this.o.updateMatrix(); t.setMatrixAt(i, this.o.matrix); t.setColorAt(i, this.tint.copy(i % 3 === 1 ? COLD : this.back).multiplyScalar((j ? 0.22 : 2.6) * k)) }
+    }
+    for (const t of this.tubes) { t.instanceMatrix.needsUpdate = true; t.instanceColor!.needsUpdate = true }
     const isCap = this.mode === 'capsule'
     if (this.mode !== this.wasMode) { this.wasMode = this.mode; this.p.clear() }
     if (this.top) this.top.group.visible = this.mode === 'top' || this.mode === 'run'

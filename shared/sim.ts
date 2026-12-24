@@ -9,6 +9,8 @@ import { statsOf } from './stats.ts'
 export const DT = 1 / 120
 /** Weapon hits land less often and count for more. */
 const HEAVY = 2.3
+/** How fast turning weapons go round, on top of their own `rot`, and the most they can reach (radians a second). */
+const SPIN = 3, SPIN_MAX = 26
 /** How hard every tip drives. */
 const PACE = 1.45
 export const OVERTIME = 35
@@ -264,7 +266,7 @@ export class World {
     this.collide(a, b)
     for (const t of this.tops) if (!t.out && t.hp > 0 && t.stun <= 0) {
       const w = WEAPONS[t.l.w]
-      if (!w.aimed) { t.rot = w.rot * t.s.rot * t.wd * (1 - t.chill) * (t.haste > 0 ? 1.7 : 1) * (t.n && w.hastens ? 1 + t.n * w.hastens : 1); t.a += t.rot * dt }
+      if (!w.aimed) { t.rot = Math.min(SPIN_MAX, w.rot * SPIN * t.s.rot * (t.haste > 0 ? 1.7 : 1) * (t.n && w.hastens ? 1 + t.n * w.hastens : 1)) * t.wd * (1 - t.chill); t.a += t.rot * dt }
       w.tick?.(this, t, this.foe(t), dt)
     }
     this.blades(a, b, dt)

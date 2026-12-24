@@ -15,6 +15,7 @@
 - `shared/`: rules, no browser code. `sim.ts` is the engine (120 steps a second, seeded). `weapons.ts`, `gear.ts`, `looks.ts`, `arenas.ts`, `campaign.ts` are the content, `economy.ts` the save, prices and capsules, `ai.ts` the opponents.
 - `src/render/`: only draws `Frame` + events, never changes the fight. Every item is built from shapes in `top3d.ts`.
 - `src/render/post.ts`: glow, contrast and the automatic detail level (`rippr.detail` in localStorage; drops when fights run under 48 fps). `mood.ts`: light, strip color and weather per bowl. Colors above 1 glow (`hdr`, `hot`).
+- `place.ts`: what stands around each bowl, merged into a few meshes (add shapes with `Kit`; the last place stays in memory). `marks.ts`: glowing scratches, burns, weapon sweeps, hit flares.
 - Saved builds: `sets` and `set` in the save (`economy.ts`), `Sets` in `src/ui/screens.tsx`.
 - `src/app.ts`: state and frame loop (`window.app`). `src/ui/`: screens. `?dev` in the address adds test buttons in Settings.
 - `server/match.ts`: online room logic, tested without Cloudflare. `server/worker.ts`: the Cloudflare side.

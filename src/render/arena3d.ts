@@ -4,6 +4,7 @@ import type { Arena } from '../../shared/arenas.ts'
 import { canvas, rand } from './paint.ts'
 import { height } from './fx.ts'
 import { MOODS, hdr } from './mood.ts'
+import { buildPlace } from './place.ts'
 
 const TAU = Math.PI * 2
 const shade = (h: string, k: number) => { const c = new THREE.Color(h); return '#' + (k < 0 ? c.lerp(new THREE.Color('#000'), -k) : c.lerp(new THREE.Color('#fff'), k)).getHexString() }
@@ -57,7 +58,7 @@ function floorFace(id: string, A: Arena) {
   return tex(c)
 }
 
-export interface Arena3D { group: THREE.Group; bowl: THREE.Group; tilt(t: number): void; dispose(): void }
+export interface Arena3D { group: THREE.Group; bowl: THREE.Group; tilt(t: number): void; tick(t: number, lite: boolean): void; dispose(): void }
 export function buildArena(id: string, A: Arena): Arena3D {
   const group = new THREE.Group(), bowl = new THREE.Group(), trash: { dispose(): void }[] = []
   group.add(bowl)
@@ -104,11 +105,12 @@ export function buildArena(id: string, A: Arena): Arena3D {
   for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.785; add(new THREE.CylinderGeometry(0.8, 0.95, 0.5, 20).translate(Math.cos(a) * 8.5, -0.5, Math.sin(a) * 8.5), new THREE.MeshStandardMaterial({ color: '#1d1e22', roughness: 0.9 }), group) }
   const ft = floorFace(id, A); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(4, 4); trash.push(ft)
   if (id === 'cup') ft.repeat.set(1, 1)
-  const fl = add(new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: ft, color: '#4a4c55', roughness: 0.62, metalness: 0.1 }), group, false)
-  fl.position.y = -0.75
+  const place = buildPlace(id); group.add(place.group)
+  const fl = add(new THREE.PlaneGeometry(id === 'roof' ? 28.4 : 130, id === 'roof' ? 28.4 : 130).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: ft, color: '#4a4c55', roughness: 0.62, metalness: 0.1 }), group, false)
+  fl.position.y = -0.75; fl.renderOrder = -3
   return {
-    group, bowl,
+    group, bowl, tick: place.tick,
     tilt(t) { if (A.tilt) { bowl.rotation.z = -Math.cos(t * 0.7) * 0.055; bowl.rotation.x = Math.sin(t * 0.7) * 0.055 } },
-    dispose() { for (const x of trash) x.dispose() },
+    dispose() { place.group.removeFromParent(); for (const x of trash) x.dispose() },
   }
 }

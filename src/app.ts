@@ -150,17 +150,17 @@ class App {
     const real = Math.min(0.1, (t - this.last) / 1000); this.last = t
     if (document.hidden) return
     const f = this.fight
-    if (!f || !this.view) { this.st.post.mood = { shade: '#1a2a6a', dark: 0.6 }; this.show.draw(real, this.st); paintThumbs(); return }
-    const slow = f.over && !(f instanceof NetFight) ? (this.doneT < 1.1 ? 0.35 : 1) : 1
+    if (!f || !this.view) { this.st.post.mood = { shade: '#1a2a6a', dark: 0.6 }; this.st.post.kick = 0; this.show.draw(real, this.st); paintThumbs(); return }
+    const slow = f.over && !(f instanceof NetFight) ? (this.doneT < 0.9 ? 0.16 : this.doneT < 1.5 ? 0.4 : 1) : 1
     if (f.phase === 'aim') { this.powerT += real; const u = (this.powerT / 0.85) % 2; this.power = u < 1 ? u : 2 - u }
     const { f: fr, ev } = f.tick(real * slow)
     if (!fr) return
     this.frame = fr
     this.view.aim = f.phase === 'aim' ? { ang: this.aimAt } : null
-    if (f.over) { this.doneT += real; const l = fr.tops[f.over.won ? 1 - f.me : f.me]; this.view.focus = this.doneT < 1.5 && f.over.how !== 'left' ? new THREE.Vector3(Math.max(-9, Math.min(9, l.x)), 1, Math.max(-9, Math.min(9, l.y))) : null; if (this.doneT > 1.7 && !this.result) this.finish() }
+    if (f.over) { this.doneT += real; const l = fr.tops[f.over.won ? 1 - f.me : f.me]; this.view.focus = this.doneT < 1.9 && f.over.how !== 'left' ? new THREE.Vector3(Math.max(-9, Math.min(9, l.x)), 1, Math.max(-9, Math.min(9, l.y))) : null; if (this.doneT > 2 && !this.result) this.finish() }
     playEvents(ev); whir(f.phase === 'run' && !f.over ? 0.3 + 0.7 * fr.tops.reduce((a, q) => a + (q.fl & FL.out ? 0 : q.hp / q.max), 0) / 2 : 0)
-    this.view.draw(fr, ev, real * slow, this.st.w, this.st.h)
-    this.st.post.mood = { shade: this.view.mood.left, dark: 0.8 }; this.st.render(this.view.scene, this.view.camera); if (f.phase === 'run') this.st.watch(real)
+    this.view.lite = this.st.post.level > 2; this.view.draw(fr, ev, real * slow, this.st.w, this.st.h)
+    this.st.post.mood = { shade: this.view.mood.left, dark: 0.8 }; this.st.post.kick = this.view.kick; this.st.render(this.view.scene, this.view.camera); if (f.phase === 'run') this.st.watch(real)
     this.onFrame?.(fr)
   }
   private finish() {

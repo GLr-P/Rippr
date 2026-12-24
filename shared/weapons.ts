@@ -60,7 +60,7 @@ export const WEAPONS: Record<string, Weapon> = {
     ent: (w, me, foe, e, dt) => {
       if (me.out || me.hp <= 0) { e.life = 0; return }
       const max = 2.35 * me.reach, dx = e.x - me.x, dy = e.y - me.y, d = Math.hypot(dx, dy) || 1e-6, nx = dx / d, ny = dy / d
-      const want = 4.2 * me.s.rot * (me.haste > 0 ? 1.6 : 1) * (1 - me.chill) * me.wd * max, tv = (e.vx - me.vx) * -ny + (e.vy - me.vy) * nx
+      const want = 9 * me.s.rot * (me.haste > 0 ? 1.6 : 1) * (1 - me.chill) * me.wd * max, tv = (e.vx - me.vx) * -ny + (e.vy - me.vy) * nx
       const f = (want - tv) * 5 * dt * (me.stun > 0 ? 0 : 1)
       e.vx += -ny * f; e.vy += nx * f
       if (d > max) { const vn = (e.vx - me.vx) * nx + (e.vy - me.vy) * ny; if (vn > 0) { e.vx -= vn * nx; e.vy -= vn * ny } e.x = me.x + nx * max; e.y = me.y + ny * max } else { e.vx += nx * 14 * dt; e.vy += ny * 14 * dt }

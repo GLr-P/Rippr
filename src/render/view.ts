@@ -10,6 +10,7 @@ import { buildTop, entModel, hasEnt, coreColor, RING_Y, type TopModel } from './
 import { buildArena, type Arena3D } from './arena3d.ts'
 import { MOODS, Air, hdr, type Mood } from './mood.ts'
 import { Particles, TrailFx, AuraFx, Flashes, height } from './fx.ts'
+import { Scars, Sweep, Flares } from './marks.ts'
 
 const TAU = Math.PI * 2
 export const slopeAt = (x: number, z: number, out = new THREE.Vector3()) => out.set(-0.052 * x, 1, -0.052 * z).normalize()
@@ -25,12 +26,14 @@ class TopView {
   root = new THREE.Group()
   private plain = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>()
   private dressed: THREE.Material | null = null
-  frozen = 0
+  frozen = 0; sweep: Sweep | null = null; lastA = 0; gap = 0
   tools: Record<string, THREE.Object3D> = {}
   constructor(l: Loadout) {
     this.l = l; this.color = SKINS[l.look.skin].a
     this.m = buildTop(l); this.trail = new TrailFx(l.look.trail); this.aura = new AuraFx(l.look.aura)
     this.root.add(this.m.group, this.trail.group); this.m.group.add(this.aura.group)
+    const tips = WEAPONS[l.w].blades.map((q) => ({ r: Math.hypot(q[2], q[3]), a: Math.atan2(q[3], q[2]) })).filter((q) => q.r > 1.3).slice(0, 6)
+    if (tips.length) { this.sweep = new Sweep(tips, hdr(coreColor(l.c), 2.6)); this.sweep.group.position.y = RING_Y; this.m.group.add(this.sweep.group) }
     const T = this.tools, flat = (c: string, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide })
     if (l.w === 'laser') { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' })), new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1, 10).rotateZ(Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: hdr('#ff1f3a', 5), transparent: true, opacity: 0.6, depthWrite: false }))); g.position.set(1.6, 0.05, 0); this.m.weapon.add(g); T.beam = g }
     if (l.w === 'glove') { const g = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: '#cfd5dd', metalness: 1, roughness: 0.3 }), tg = new THREE.TorusGeometry(0.15, 0.028, 6, 16).rotateY(Math.PI / 2); for (let i = 0; i < 9; i++) { const r = new THREE.Mesh(tg, mt); r.position.x = i / 9; g.add(r) } g.position.x = 1.15; this.m.weapon.add(g); T.spring = g }
@@ -53,7 +56,9 @@ export class FightView {
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(34, 1, 1, 200)
   tops: [TopView, TopView]
-  private world: Arena3D; private p = new Particles(); private f = new Flashes()
+  private world: Arena3D; private p = new Particles(); private f = new Flashes(); private scars = new Scars(); private flares = new Flares()
+  /** How hard the picture is being hit right now, for the last step of drawing. */
+  kick = 0; lite = false; private intro = 0
   private ents = new Map<number, THREE.Object3D>()
   private look = new THREE.Vector3(0, 0, 0); private zoom = 1; private shake = 0
   private nums: Num[] = []; private owed = [0, 0]; private owedT = 0
@@ -66,6 +71,7 @@ export class FightView {
   /** Rings on the floor in the colors of the two spin bars, so you never lose track of your own top. */
   private marks: THREE.Mesh[]
   me = 0
+  private orbit = 0; private deep: boolean
   private zoneGeo = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2)
   private blob: THREE.BufferGeometry
   focus: THREE.Vector3 | null = null
@@ -73,7 +79,7 @@ export class FightView {
   constructor(arena: string, loads: [Loadout, Loadout], env: THREE.Texture, overlay: HTMLCanvasElement) {
     const A = ARENAS[arena]
     this.g = overlay.getContext('2d')!
-    const M = (this.mood = MOODS[arena])
+    const M = (this.mood = MOODS[arena]); this.deep = arena === 'roof'
     this.scene.background = new THREE.Color(M.dark)
     this.scene.fog = new THREE.Fog(this.scene.background, 34, 62)
     this.scene.environment = env; this.scene.environmentIntensity = 0.13
@@ -86,7 +92,7 @@ export class FightView {
     this.air = new Air(M); this.scene.add(key, l, r, new THREE.HemisphereLight(M.left, M.dark, 0.12), this.air.mesh); this.world.bowl.add(...this.glows, this.flash)
     this.tops = [new TopView(loads[0]), new TopView(loads[1])]
     for (const t of this.tops) this.world.bowl.add(t.root)
-    this.world.bowl.add(this.p.group, this.f.group)
+    this.world.bowl.add(this.p.group, this.f.group, this.scars.mesh, this.flares.group)
     const s = new THREE.Shape(); [[1.5, -0.16], [3.6, -0.16], [3.6, -0.5], [4.7, 0], [3.6, 0.5], [3.6, 0.16], [1.5, 0.16]].forEach(([x, y]) => s.lineTo(x, y))
     this.arrow = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 1 }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }))
     this.marks = ['#2fd15a', '#ff4a3a'].map((c) => { const m = new THREE.Mesh(new THREE.RingGeometry(1.32, 1.46, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: hdr(c, 1.5), transparent: true, opacity: 0.85, depthWrite: false })); this.world.bowl.add(m); return m })
@@ -117,7 +123,7 @@ export class FightView {
     F.tops.forEach((t, i) => { const g = this.glows[i]; g.position.set(t.x, height(Math.hypot(t.x, t.y)) + 0.45 + t.z, t.y); g.intensity = t.fl & FL.out || t.hp <= 0 ? 0 : 2.5 + 5 * t.meter })
     this.flash.intensity *= Math.exp(-dt * 9); if (this.flash.intensity < 0.3) this.flash.intensity = 0
     this.air.update(this.now, h)
-    this.p.update(dt); this.f.update(dt); this.world.tilt(F.t)
+    this.p.update(dt); this.f.update(dt); this.world.tilt(F.t); this.world.tick(this.now, this.lite); this.scars.update(this.now); this.flares.update(dt, this.camera); this.kick *= Math.exp(-dt * 7)
     this.owedT -= dt
     if (this.owedT <= 0) { this.owedT = 0.2; this.owed.forEach((n, i) => { if (n >= 0.5) this.number(F.tops[i], String(Math.max(1, Math.round(n))), i === this.me ? '#ff5a4a' : '#ffffff', Math.min(1.7, 0.8 + n * 0.055)); this.owed[i] = n >= 0.5 ? 0 : n }) }
     this.arrow.visible = !!this.aim
@@ -135,6 +141,7 @@ export class FightView {
     v.angle += rate * dt * (i ? 1 : -1)
     v.m.body.rotation.y = v.angle
     v.m.weapon.rotation.y = -t.a
+    if (v.sweep) { let d = (t.a - v.lastA) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; v.sweep.group.rotation.y = -t.a; const b = Math.max(1, t.reach); v.sweep.group.scale.set(b, 1, b); v.sweep.update(dt > 0 ? d / dt : 0, !dead && !out && !(t.fl & FL.ghost), dt) } v.lastA = t.a
     // Lean with the slope and the speed, wobble when tired, fall over when done.
     v.wob += dt * (5 + 4 * left)
     const n = slopeAt(t.x, t.y), amp = Math.max(0, 0.42 - left) * 0.75 * (dead ? 0 : 1)
@@ -148,6 +155,8 @@ export class FightView {
     v.frozen = stun ? v.frozen : 0
     const gy = height(r), P = this.p, chance = (k: number) => Math.random() < k * dt
     if (!dead && !out) {
+      // The tip scrapes the bowl when a top is going fast or is nearly out of spin.
+      const sp = Math.hypot(t.vx, t.vy); v.gap += sp * dt; if (t.z < 0.1 && (sp > 11 || left < 0.25) && v.gap > 0.5) { v.gap = 0; this.scars.scratch(t.x, t.y, Math.atan2(t.vy, t.vx), 0.34, this.now, sp > 11 ? 0.9 : 0.5) }
       v.trail.update(P, t.x, gy, t.y, t.vx, t.vy, this.now, dt)
       if (!(t.fl & FL.ghost)) v.aura.update(P, t.x, gy, t.y, this.now, dt, t.size)
       if (t.fl & FL.poison && chance(16)) P.add('puff', t.x + rnd(), y + 0.9, t.y + rnd(), { a: '#8aff2a', b: '#2a7a0a', s: 0.15, life: 0.6, vy: 2 })
@@ -234,16 +243,16 @@ export class FightView {
     const Y = (x: number, z: number) => height(Math.hypot(x, z)) + 0.95
     const foeCol = (i: number) => this.tops[i]?.color ?? '#ffffff'
     switch (k) {
-      case 'hit': this.owed[a] += d; if (d > 7) this.light(b, c, '#ffb060', Math.min(40, d * 2)); if (d > 9) this.shake = Math.max(this.shake, Math.min(0.55, d * 0.022)); break
-      case 'cut': if (c > 0.8) { P.burst('spark', Math.min(12, 3 + c), a, Y(a, b), b, 9, { a: '#fff6c8', b: '#ff8a1a', s: 0.24, life: 0.28 }); P.burst('square', Math.min(5, c / 2), a, Y(a, b), b, 5, { a: '#cfd5dd', s: 0.11, life: 0.6, vr: 9 }) } break
+      case 'hit': this.owed[a] += d; if (d > 5) { this.flares.add(b, Y(b, c), c, Math.min(5.5, 1.6 + d * 0.16), hdr('#ffb050', 1.6)); this.kick = Math.max(this.kick, Math.min(1, d * 0.035)) } if (d > 7) this.light(b, c, '#ffb060', Math.min(40, d * 2)); if (d > 9) this.shake = Math.max(this.shake, Math.min(0.55, d * 0.022)); break
+      case 'cut': if (c > 0.8) { if (c > 2) this.scars.scratch(a + rnd() * 0.5, b + rnd() * 0.5, Math.random() * TAU, 0.3 + Math.min(0.8, c * 0.07), this.now); P.burst('spark', Math.min(12, 3 + c), a, Y(a, b), b, 9, { a: '#fff6c8', b: '#ff8a1a', s: 0.24, life: 0.28 }); P.burst('square', Math.min(5, c / 2), a, Y(a, b), b, 5, { a: '#cfd5dd', s: 0.11, life: 0.6, vr: 9 }) } break
       case 'clink': P.burst('spark', 9, a, Y(a, b), b, 8, { a: '#ffffff', b: '#ffd23a', s: 0.24, life: 0.24 }); break
-      case 'body': P.burst('spark', Math.min(16, 4 + c), a, Y(a, b) - 0.35, b, 5 + c * 0.5, { a: '#fff0b0', b: '#ff7a1a', s: 0.22, life: 0.3 }); this.shake = Math.max(this.shake, Math.min(0.4, c * 0.02)); break
-      case 'boom': this.light(a, b, '#ff9a3a', 55); this.f.ring(a, b, c + 0.8, '#fff0b0'); P.burst('puff', 16, a, Y(a, b) - 0.5, b, c * 5, { a: '#ffe27a', b: '#e0300a', s: 0.5, life: 0.42, drag: 3, up: 6, g: 2 }); P.burst('puff', 7, a, Y(a, b) - 0.4, b, c * 3, { a: '#5a5d64', b: '#2a2b30', s: 0.42, life: 0.8, drag: 3, up: 5, g: -1 }); this.shake = Math.max(this.shake, 0.32); break
-      case 'zap': { this.light(c, d, '#6ab8ff', 34); const p = this.at(a, b, 1.3), q = this.at(c, d, 0.9); this.f.bolt(p, q, '#bfe8ff'); this.f.bolt(p, q, '#5ab0ff', 0.05); P.burst('spark', 6, c, q.y, d, 6, { a: '#ffffff', b: '#5ab0ff', s: 0.2, life: 0.2 }); break }
+      case 'body': if (c > 3) { this.flares.add(a, Y(a, b) - 0.3, b, Math.min(3.4, 1 + c * 0.12), hdr('#ffd890', 1.2)); for (let i = 0; i < 2; i++) this.scars.scratch(a + rnd() * 0.6, b + rnd() * 0.6, Math.random() * TAU, 0.3 + Math.random() * 0.4, this.now) } P.burst('spark', Math.min(16, 4 + c), a, Y(a, b) - 0.35, b, 5 + c * 0.5, { a: '#fff0b0', b: '#ff7a1a', s: 0.22, life: 0.3 }); this.shake = Math.max(this.shake, Math.min(0.4, c * 0.02)); break
+      case 'boom': this.light(a, b, '#ff9a3a', 55); this.scars.burn(a, b, c * 0.75 + 0.5, this.now); this.flares.add(a, Y(a, b), b, 6, hdr('#ff9a3a', 1.6)); this.kick = Math.max(this.kick, 0.6); this.f.ring(a, b, c + 0.8, '#fff0b0'); P.burst('puff', 16, a, Y(a, b) - 0.5, b, c * 5, { a: '#ffe27a', b: '#e0300a', s: 0.5, life: 0.42, drag: 3, up: 6, g: 2 }); P.burst('puff', 7, a, Y(a, b) - 0.4, b, c * 3, { a: '#5a5d64', b: '#2a2b30', s: 0.42, life: 0.8, drag: 3, up: 5, g: -1 }); this.shake = Math.max(this.shake, 0.32); break
+      case 'zap': { this.light(c, d, '#6ab8ff', 34); const p = this.at(a, b, 1.3), q = this.at(c, d, 0.9); this.scars.burn(c, d, 0.5, this.now, 0.6); this.f.bolt(p, q, '#bfe8ff'); this.f.bolt(p, q, '#5ab0ff', 0.05); P.burst('spark', 6, c, q.y, d, 6, { a: '#ffffff', b: '#5ab0ff', s: 0.2, life: 0.2 }); break }
       case 'dash': { P.burst('puff', 7, a === undefined ? 0 : b, Y(b, c) - 0.75, c, 4, { a: '#ffffff', b: foeCol(a), s: 0.26, life: 0.35, g: 0, up: 1.4, ang: Math.atan2(e[5] as number, e[4] as number) + Math.PI, spread: 1.1 }); break }
       case 'launch': { const t = F.tops[a]; this.f.ring(t.x, t.y, 2.4, '#ffffff'); P.burst('spark', 14, t.x, Y(t.x, t.y), t.y, 9, { a: '#ffffff', b: foeCol(a), life: 0.4 }); break }
-      case 'special': this.light(b, c, coreColor(this.tops[a].l.c), 65); this.f.ring(b, c, 3.4, coreColor(this.tops[a].l.c), 0.5); this.f.ring(b, c, 2.2, '#ffffff', 0.35); P.burst('star', 12, b, Y(b, c), c, 7, { a: coreColor(this.tops[a].l.c), b: '#ffffff', s: 0.24, life: 0.6, vr: 6 }); this.shake = Math.max(this.shake, 0.25); break
-      case 'slam': this.f.ring(a, b, c, '#ffffff'); P.burst('puff', 14, a, Y(a, b) - 0.8, b, c * 2.6, { a: '#d8dade', b: '#8a8d94', s: 0.32, life: 0.5, drag: 3, up: 1.5, g: 0 }); this.shake = Math.max(this.shake, 0.3); break
+      case 'special': this.kick = Math.max(this.kick, 0.7); this.light(b, c, coreColor(this.tops[a].l.c), 65); this.f.ring(b, c, 3.4, coreColor(this.tops[a].l.c), 0.5); this.f.ring(b, c, 2.2, '#ffffff', 0.35); P.burst('star', 12, b, Y(b, c), c, 7, { a: coreColor(this.tops[a].l.c), b: '#ffffff', s: 0.24, life: 0.6, vr: 6 }); this.shake = Math.max(this.shake, 0.25); break
+      case 'slam': this.kick = Math.max(this.kick, 0.5); for (let i = 0; i < 7; i++) { const q = (i / 7) * TAU + Math.random() * 0.5; this.scars.scratch(a + Math.cos(q) * 1.3, b + Math.sin(q) * 1.3, q, 0.7, this.now, 0.8) } this.f.ring(a, b, c, '#ffffff'); P.burst('puff', 14, a, Y(a, b) - 0.8, b, c * 2.6, { a: '#d8dade', b: '#8a8d94', s: 0.32, life: 0.5, drag: 3, up: 1.5, g: 0 }); this.shake = Math.max(this.shake, 0.3); break
       case 'pulse': this.f.ring(a, b, c, '#8ad0ff'); this.f.ring(a, b, c * 0.7, '#ffffff', 0.3); break
       case 'punch': P.burst('star', 7, b, Y(b, c), c, 8, { a: '#ffd23a', b: '#ffffff', s: 0.3, life: 0.4, vr: 8 }); this.shake = Math.max(this.shake, 0.35); break
       case 'rim': P.burst('spark', 6, a, Y(a, b), b, 5, { a: '#ffffff', s: 0.18, life: 0.25 }); break
@@ -260,8 +269,8 @@ export class FightView {
       case 'throw': this.f.ring(a, b, 2.4, '#ffd21f', 0.35); this.shake = 0.35; break
       case 'jet': this.shake = Math.max(this.shake, 0.12); break
       case 'rail': this.f.ring(b, c, 2, '#ffd21f', 0.3); P.burst('spark', 12, b, Y(b, c), c, 9, { a: '#ffd21f', b: '#ff5a0a', life: 0.35 }); break
-      case 'out': this.light(b, c, '#ffffff', 70); P.burst('puff', 22, b, Y(b, c) + 0.6, c, 8, { a: '#ffffff', b: foeCol(a), s: 0.42, life: 0.7, drag: 2, up: 9 }); P.burst('star', 14, b, Y(b, c) + 0.6, c, 10, { a: '#ffd21f', b: '#ffffff', s: 0.3, life: 0.9, up: 10, vr: 6 }); this.shake = 0.8; break
-      case 'end': { const t = F.tops[1 - a]; if (!(t.fl & FL.out)) { P.burst('square', 22, t.x, Y(t.x, t.y), t.y, 8, { a: foeCol(1 - a), b: '#ffffff', s: 0.22, life: 1, up: 9, vr: 9 }); this.f.ring(t.x, t.y, 4, '#ffffff', 0.6); this.shake = 0.6 } break }
+      case 'out': this.kick = 1.6; this.flares.add(b, Y(b, c), c, 9, hdr('#ffffff', 1.4)); this.light(b, c, '#ffffff', 70); P.burst('puff', 22, b, Y(b, c) + 0.6, c, 8, { a: '#ffffff', b: foeCol(a), s: 0.42, life: 0.7, drag: 2, up: 9 }); P.burst('star', 14, b, Y(b, c) + 0.6, c, 10, { a: '#ffd21f', b: '#ffffff', s: 0.3, life: 0.9, up: 10, vr: 6 }); this.shake = 0.8; break
+      case 'end': { this.kick = 1.6; const t = F.tops[1 - a]; if (!(t.fl & FL.out)) { P.burst('square', 22, t.x, Y(t.x, t.y), t.y, 8, { a: foeCol(1 - a), b: '#ffffff', s: 0.22, life: 1, up: 9, vr: 9 }); this.f.ring(t.x, t.y, 4, '#ffffff', 0.6); this.shake = 0.6 } break }
     }
   }
 
@@ -272,13 +281,17 @@ export class FightView {
     const mx = (a.x * inside(a) + b.x * inside(b)) / 2, mz = (a.y * inside(a) + b.y * inside(b)) / 2, gap = Math.hypot(a.x - b.x, a.y - b.y)
     const tall = asp < 1, el = tall ? 1.05 : 0.93, tan = Math.tan((cam.fov * Math.PI) / 360)
     const far = Math.max(9.5 / (tan * asp), (9.9 * Math.sin(el) + 0.7) / tan)
-    const k = Math.min(1, dt * 2.2), want = this.focus ? 0.6 : 0.84 + Math.min(0.16, gap * 0.018)
+    const k = Math.min(1, dt * 2.2), want = this.focus ? 0.46 : 0.84 + Math.min(0.16, gap * 0.018)
     this.zoom += (want - this.zoom) * k
     const to = this.focus ?? new THREE.Vector3(mx * 0.24, 0.4, mz * 0.24 - (tall ? 0 : 0.35))
     this.look.lerp(to, this.focus ? Math.min(1, dt * 5) : k)
     this.shake = Math.max(0, this.shake - dt * 1.7)
-    const sh = this.shake * this.shake * 1.6, D = far * this.zoom
-    cam.position.set(this.look.x + rnd() * sh, this.look.y + Math.sin(el) * D + rnd() * sh, this.look.z + Math.cos(el) * D)
+    // A swing down from the side at the start, and a slow turn round the loser at the end.
+    this.intro = Math.min(1, this.intro + dt / 1.5); this.orbit += ((this.focus ? 0.5 : 0) - this.orbit) * Math.min(1, dt * 1.6)
+    const e = (1 - this.intro) ** 3, up = el - e * 0.62 - this.orbit * 0.5, yaw = e * 1.5 + this.orbit
+    const sh = this.shake * this.shake * 1.6, D = far * this.zoom * (1 - e * 0.3)
+    cam.position.set(this.look.x + Math.sin(yaw) * Math.cos(up) * D + rnd() * sh, this.look.y + Math.sin(up) * D + rnd() * sh, this.look.z + Math.cos(yaw) * Math.cos(up) * D)
+    const fog = this.scene.fog as THREE.Fog; fog.near = D + 7; fog.far = D + (this.deep ? 62 : 34)
     cam.lookAt(this.look)
     cam.updateProjectionMatrix()
   }
@@ -310,6 +323,6 @@ export class FightView {
     }
     g.globalAlpha = 1
   }
-  dispose() { this.world.dispose(); this.air.dispose(); for (const m of Object.values(this.zoneMats)) m.dispose(); this.key.dispose(); for (const m of [...this.marks, this.arrow]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } this.blob.dispose(); this.zoneGeo.dispose(); this.p.dispose(); this.f.dispose(); this.g.clearRect(0, 0, this.g.canvas.width, this.g.canvas.height); for (const t of this.tops) t.trail.dispose(); this.scene.environment = null }
+  dispose() { this.world.dispose(); this.air.dispose(); for (const m of Object.values(this.zoneMats)) m.dispose(); this.key.dispose(); for (const m of [...this.marks, this.arrow]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } this.blob.dispose(); this.zoneGeo.dispose(); this.p.dispose(); this.f.dispose(); this.g.clearRect(0, 0, this.g.canvas.width, this.g.canvas.height); this.scars.dispose(); this.flares.dispose(); for (const t of this.tops) { t.trail.dispose(); t.sweep?.dispose() } this.scene.environment = null }
 }
 const rnd = () => Math.random() * 2 - 1

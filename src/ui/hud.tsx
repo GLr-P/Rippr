@@ -18,7 +18,7 @@ export function Hud() {
     const hp = [q('[data-hp="0"]')!, q('[data-hp="1"]')!], lg = [q('[data-lag="0"]')!, q('[data-lag="1"]')!], clock = q('.clock')!, spec = q('.spec')!, fill = [...box.current!.querySelectorAll<HTMLElement>('.dashes u')]
     a.onFrame = (fr) => {
       const T = [fr.tops[me], fr.tops[1 - me]]
-      T.forEach((t, i) => { const u = Math.max(0, t.hp / t.max); lag[i] = Math.max(u, lag[i] - 0.006); hp[i].style.width = u * 100 + '%'; lg[i].style.width = lag[i] * 100 + '%' })
+      T.forEach((t, i) => { const u = Math.max(0, t.hp / t.max); lag[i] = Math.max(u, lag[i] - 0.006); hp[i].style.width = u * 100 + '%'; lg[i].style.width = lag[i] * 100 + '%'; hp[i].parentElement!.classList.toggle('low', u < 0.25 && u > 0) })
       const over = fr.t > OVERTIME; clock.textContent = over ? 'Overtime' : String(Math.ceil(OVERTIME - fr.t)); clock.classList.toggle('late', over)
       spec.style.setProperty('--m', String(T[0].meter)); spec.classList.toggle('on', T[0].meter >= 1)
       fill.forEach((u, i) => { const v = Math.max(0, Math.min(1, T[0].dash - i)); u.style.width = v * 100 + '%'; u.style.background = v >= 1 ? '#ffc91f' : '#fff' })

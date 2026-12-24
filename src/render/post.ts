@@ -18,9 +18,11 @@ void main() { gl_FragColor = vec4((s(vec2(-1.,-1.)) + s(vec2(1.,-1.)) + s(vec2(-
   private grow = pass(`uniform sampler2D b;
 void main() { vec3 c = texture2D(t, u).rgb * 4.; c += (texture2D(t, u + vec2(px.x, 0.)).rgb + texture2D(t, u - vec2(px.x, 0.)).rgb + texture2D(t, u + vec2(0., px.y)).rgb + texture2D(t, u - vec2(0., px.y)).rgb) * 2.;
 c += texture2D(t, u + px).rgb + texture2D(t, u - px).rgb + texture2D(t, u + vec2(px.x, -px.y)).rgb + texture2D(t, u + vec2(-px.x, px.y)).rgb; gl_FragColor = vec4(texture2D(b, u).rgb + c / 16. * .9, 1.); }`, { b: { value: null } })
-  private last = pass(`uniform sampler2D b; uniform float glow, time, dark; uniform vec3 shade;
+  private last = pass(`uniform sampler2D b; uniform float glow, time, dark, kick; uniform vec3 shade;
 void main() {
-  vec3 c = texture2D(t, u).rgb + texture2D(b, u).rgb * glow;
+  vec3 c = texture2D(t, u).rgb;
+  if (kick > .02) { vec2 o = (u - .5) * dot(u - .5, u - .5) * kick * .07; c.r = texture2D(t, u - o).r; c.b = texture2D(t, u + o).b; }
+  c += texture2D(b, u).rgb * glow;
   float l = dot(c, vec3(.2126, .7152, .0722)); c += shade * .05 * exp(-l * 9.);
   c *= .92; c = clamp(c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14), 0., 1.);
   c = mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, 1.12);
@@ -28,7 +30,7 @@ void main() {
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1. / 2.4)) - .055, step(.0031308, c));
   c += (fract(sin(dot(gl_FragCoord.xy + time, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022;
   gl_FragColor = vec4(c, 1.);
-}`, { b: { value: null }, glow: { value: 0.55 }, time: { value: 0 }, dark: { value: 0.75 }, shade: { value: new THREE.Color('#1a2a6a') } })
+}`, { b: { value: null }, glow: { value: 0.55 }, time: { value: 0 }, dark: { value: 0.75 }, kick: { value: 0 }, shade: { value: new THREE.Color('#1a2a6a') } })
   constructor(r: THREE.WebGLRenderer) {
     this.r = r
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
@@ -44,6 +46,8 @@ void main() {
     this.down = L.glow ? Array.from({ length: MIPS }, (_, i) => mk(i)) : []; this.up = L.glow ? Array.from({ length: MIPS - 1 }, (_, i) => mk(i)) : []
   }
   private go(m: THREE.ShaderMaterial, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget | null) { m.uniforms.t.value = from.texture; m.uniforms.px.value.set(1 / from.width, 1 / from.height); this.quad.material = m; this.r.setRenderTarget(to); this.r.render(this.scene, this.cam) }
+  /** Colors split apart at the edges for a moment after a hard hit. */
+  set kick(k: number) { this.last.uniforms.kick.value = k }
   set mood(o: { shade: string; dark: number }) { this.last.uniforms.shade.value.set(o.shade); this.last.uniforms.dark.value = o.dark }
   /** Gets everything in a scene ready to draw, so nothing stutters the first time it shows up. */
   prepare(s: THREE.Scene, c: THREE.Camera) { this.r.setRenderTarget(this.rt); this.r.compile(s, c); this.r.setRenderTarget(null) }

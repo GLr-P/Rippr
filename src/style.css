@@ -97,3 +97,16 @@ input[type=text] { font: inherit; font-size: 17px; font-weight: 650; height: 46p
 .set { flex: none; width: 78px; display: grid; gap: 5px; text-align: center; font-size: 12.5px; font-weight: 650; line-height: 1.15; align-content: start; } .set > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set[aria-pressed=true] .pic { box-shadow: 0 0 0 3px var(--go); } .set.add .pic { display: grid; place-items: center; background: none; box-shadow: none; border: 2px dashed var(--line); font-size: 30px; }
 @media (min-width: 900px) { .sets { margin: 0; padding: 4px; flex-wrap: wrap; } }
+
+/* ---- fight display ---- */
+.who > b { background: none; padding: 0 2px; font-size: 17px; text-shadow: 0 1px 0 #000, 0 0 10px rgba(0, 0, 0, .9); }
+.hp { height: 20px; padding: 2px; border-radius: 3px; background: rgba(6, 7, 11, .78); box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); transform: skewX(-18deg); overflow: visible; } .who.r .hp { transform: scaleX(-1) skewX(-18deg); }
+.hp i { border-radius: 2px; } .hp i.lag { left: 2px; top: 2px; height: calc(100% - 4px); }
+.hp i.now, .who.r .hp i.now { background: linear-gradient(#8dffab, #22c653 45%, #119a3a); box-shadow: 0 0 14px rgba(47, 230, 100, .55); } .who.r .hp i.now { background: linear-gradient(#ff9a86, #ff3b2a 45%, #c91a10); box-shadow: 0 0 14px rgba(255, 70, 50, .55); }
+.hp.low i.now { animation: low .4s infinite alternate; } @keyframes low { to { filter: brightness(1.9); } }
+.clock { background: rgba(6, 7, 11, .78); box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); }
+.leave, .dlabel { background: rgba(6, 7, 11, .78); } .dashes i { transform: skewX(-18deg); border-radius: 3px; background: rgba(6, 7, 11, .78); box-shadow: 0 0 0 1px rgba(255, 255, 255, .16); }
+.spec { background: #0b0c11; box-shadow: 0 0 0 3px rgba(6, 7, 11, .8), 0 0 0 4px rgba(255, 255, 255, .2); } .spec span { text-shadow: 0 0 5px #000, 0 0 5px #000, 0 1px 2px #000; }
+.spec::before { transform: none; background: conic-gradient(var(--c) calc(var(--m) * 360deg), #23252e 0); } .spec::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: #0b0c11; } .spec span { z-index: 1; }
+.spec.on { color: #fff; box-shadow: 0 0 0 3px rgba(6, 7, 11, .8), 0 0 26px 4px var(--c); } .spec.on::after { background: radial-gradient(circle at 50% 35%, var(--c), #0b0c11 135%); }
+@media (prefers-reduced-motion: reduce) { .hp.low i.now, .spec.on { animation: none; } }
