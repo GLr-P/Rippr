@@ -55,7 +55,7 @@ test('frames survive the trip over the network', () => {
 })
 
 test('tuning files are complete and stay within limits', () => {
-  for (const [s, all] of [['w', WEAPONS], ['a', ARMORS], ['t', TIPS], ['c', CORES]] as const) for (const id of Object.keys(all)) { const p = POWER[`${s}.${id}`]; expect(p, `${s}.${id}`).toBeGreaterThanOrEqual(0.25); expect(p).toBeLessThanOrEqual(3) }
+  for (const [s, all] of [['w', WEAPONS], ['a', ARMORS], ['t', TIPS], ['c', CORES]] as const) for (const id of Object.keys(all)) { const p = POWER[`${s}.${id}`]; expect(p, `${s}.${id}`).toBeGreaterThanOrEqual(0.12); expect(p).toBeLessThanOrEqual(5) }
   expect(STRENGTH).toHaveLength(STAGES)
 })
 

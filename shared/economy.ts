@@ -49,12 +49,15 @@ export interface Save {
   beaten: number; caps: Record<Tier, number>; shop: Record<string, number>
   last: number; pity: number; name: string; fresh: string[]
   wins: number; losses: number; rings: number; opened: number; pvpWins: number; deals: string[]; seen: string[]
+  /** Saved builds, and which one is in use (-1 for none). */
+  sets: { name: string; build: Loadout }[]; set: number
 }
+export const MAX_SETS = 12
 export const newSave = (now: number): Save => ({
   v: 1, coins: 200, scrap: 0,
   own: { 'w.sword': 1, 'w.hammer': 1, 'a.edge': 1, 'a.plate': 1, 't.ball': 1, 'c.quake': 1, 'm.opener': 1, 'f.trio': 1, 'k.cobalt': 1, 'k.cherry': 1, 'e.bolt': 1, 'l.none': 1, 'l.white': 1, 'u.none': 1 },
   build: { w: 'sword', a: 'edge', t: 'ball', c: 'quake', m: ['opener', ''], lv: [1, 1, 1, 1, 1, 1], look: { frame: 'trio', skin: 'cobalt', emblem: 'bolt', trail: 'white', aura: 'none' } },
-  beaten: 0, caps: { plain: 0, chrome: 0, gold: 0 }, shop: {}, last: now, pity: 0, name: '', fresh: [], wins: 0, losses: 0, rings: 0, opened: 0, pvpWins: 0, deals: [], seen: [],
+  beaten: 0, caps: { plain: 0, chrome: 0, gold: 0 }, shop: {}, last: now, pity: 0, name: '', fresh: [], wins: 0, losses: 0, rings: 0, opened: 0, pvpWins: 0, deals: [], seen: [], sets: [], set: -1,
 })
 
 const lvl = (s: Save, id: string) => s.shop[id] ?? 0
@@ -161,8 +164,21 @@ export function repair(raw: unknown, now: number): Save {
   s.build = cleanBuild(s.build) ?? d.build
   for (const k of ['fresh', 'deals', 'seen'] as const) if (!Array.isArray(s[k])) s[k] = []
   s.fresh = s.fresh.filter((k) => s.own[k])
+  s.sets = (Array.isArray(s.sets) ? s.sets : []).flatMap((q) => { const b = cleanBuild(q?.build); return b && partsOf(b).every((k) => s.own[k]) ? [{ name: String(q.name ?? '').slice(0, 16) || 'Build', build: b }] : [] }).slice(0, MAX_SETS)
+  s.set = Number.isInteger(s.set) && s.set >= -1 && s.set < s.sets.length ? s.set : -1
   return s
 }
+/** Every item a build uses. */
+export const partsOf = (b: Loadout) => [`w.${b.w}`, `a.${b.a}`, `t.${b.t}`, `c.${b.c}`, ...b.m.filter(Boolean).map((m) => `m.${m}`), `f.${b.look.frame}`, `k.${b.look.skin}`, `e.${b.look.emblem}`, `l.${b.look.trail}`, `u.${b.look.aura}`]
+export const sameBuild = (a: Loadout, b: Loadout) => partsOf(a).sort().join() === partsOf(b).sort().join()
+/** Keeps the current build under a name. Returns false when there's no room. */
+export function saveSet(s: Save, name?: string) {
+  if (s.sets.length >= MAX_SETS) return false
+  s.sets.push({ name: (name ?? '').trim().slice(0, 16) || `Build ${s.sets.length + 1}`, build: structuredClone(s.build) }); s.set = s.sets.length - 1
+  return true
+}
+export function useSet(s: Save, i: number) { if (!s.sets[i]) return; s.build = structuredClone(s.sets[i].build); s.set = i }
+export function dropSet(s: Save, i: number) { s.sets.splice(i, 1); s.set = s.set === i ? -1 : s.set > i ? s.set - 1 : s.set }
 /** Checks a build from a save or from another player. */
 export function cleanBuild(b: unknown): Loadout | null {
   const l = b as Loadout

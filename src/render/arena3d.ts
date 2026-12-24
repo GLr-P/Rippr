@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import type { Arena } from '../../shared/arenas.ts'
 import { canvas, rand } from './paint.ts'
 import { height } from './fx.ts'
+import { MOODS, hdr } from './mood.ts'
 
 const TAU = Math.PI * 2
 const shade = (h: string, k: number) => { const c = new THREE.Color(h); return '#' + (k < 0 ? c.lerp(new THREE.Color('#000'), -k) : c.lerp(new THREE.Color('#fff'), k)).getHexString() }
@@ -30,11 +31,22 @@ function bowlFace(id: string, A: Arena) {
   return tex(c)
 }
 
+/** Strips of light set into the bowl, and whatever else in it glows. */
+function glowFace(id: string, A: Arena) {
+  const S = 1024, [c, g] = canvas(S), M = S / 2, u = S / 20.6, L = MOODS[id].strip
+  g.fillStyle = '#000'; g.fillRect(0, 0, S, S)
+  const ring = (d: number, w: number, a = 1) => { g.globalAlpha = a; g.strokeStyle = L; g.lineWidth = w * u; g.beginPath(); g.arc(M, M, d * u, 0, TAU); g.stroke(); g.globalAlpha = 1 }
+  ring(6.47, 0.5, 0.05); ring(3.27, 0.5, 0.05); ring(6.47, 0.11); ring(3.27, 0.09)
+  if (id === 'classic') { g.fillStyle = L; for (let i = 0; i < 6; i++) { g.save(); g.translate(M, M); g.rotate((i / 6) * TAU + 0.52); g.beginPath(); g.moveTo(4.4 * u, -0.28 * u); g.lineTo(5.5 * u, 0); g.lineTo(4.4 * u, 0.28 * u); g.fill(); g.restore() } }
+  if (id === 'foundry') { const q = g.createRadialGradient(M, M, 0, M, M, 2.6 * u); q.addColorStop(0, '#ffd070'); q.addColorStop(0.35, '#ff7a14'); q.addColorStop(0.8, '#a01c04'); q.addColorStop(1, 'rgba(60,8,0,0)'); g.fillStyle = q; g.beginPath(); g.arc(M, M, 2.6 * u, 0, TAU); g.fill() }
+  return tex(c)
+}
+
 function floorFace(id: string, A: Arena) {
   const S = 1024, [c, g] = canvas(S), r = rand(id.length * 31 + 2), lo = shade(A.floor, -0.18), hi = shade(A.floor, 0.12)
   g.fillStyle = A.floor; g.fillRect(0, 0, S, S)
   const specks = (n: number, a: string, b: string) => { for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? a : b; g.globalAlpha = 0.4; g.fillRect(r() * S, r() * S, 1 + r() * 3, 1 + r() * 3) } g.globalAlpha = 1 }
-  if (id === 'classic') { specks(5000, lo, hi); g.strokeStyle = lo; g.lineWidth = 5; for (const v of [0.12, 0.88]) { g.beginPath(); g.moveTo(S * v, 0); g.lineTo(S * v, S); g.stroke() } g.fillStyle = '#e0b01c'; g.fillRect(0, S * 0.055, S, S * 0.018) }
+  if (id === 'classic') { specks(5000, lo, hi); g.strokeStyle = lo; g.lineWidth = 5; for (const v of [0.12, 0.88]) { g.beginPath(); g.moveTo(S * v, 0); g.lineTo(S * v, S); g.stroke() } }
   if (id === 'bumpers') { const cs = ['#ffd21f', '#2ad0e0', '#ff5fa8', '#7dff1f']; for (let i = 0; i < 240; i++) { g.save(); g.translate(r() * S, r() * S); g.rotate(r() * TAU); g.fillStyle = cs[i % 4]; if (i % 3 === 0) g.fillRect(-16, -3, 32, 6); else if (i % 3 === 1) { g.beginPath(); g.moveTo(0, -11); g.lineTo(10, 8); g.lineTo(-10, 8); g.fill() } else { g.beginPath(); g.arc(0, 0, 7, 0, TAU); g.fill() } g.restore() } }
   if (id === 'ice') { g.strokeStyle = 'rgba(255,255,255,.5)'; for (let i = 0; i < 160; i++) { g.lineWidth = 0.5 + r() * 2; g.beginPath(); g.arc(r() * S, r() * S, 80 + r() * 300, r() * TAU, r() * TAU + 0.4); g.stroke() } }
   if (id === 'scrap') { specks(7000, lo, hi); for (let i = 0; i < 40; i++) { g.fillStyle = i % 2 ? '#3f342b' : '#7a6650'; g.beginPath(); g.ellipse(r() * S, r() * S, 8 + r() * 40, 5 + r() * 18, r() * 3, 0, TAU); g.fill() } }
@@ -56,9 +68,8 @@ export function buildArena(id: string, A: Arena): Arena3D {
   const prof = Array.from({ length: 40 }, (_, i) => new THREE.Vector2((i / 39) * 7.72, height((i / 39) * 7.72)))
   const inner = new THREE.LatheGeometry(prof, 96), p = inner.attributes.position, uv = inner.attributes.uv
   for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 16.48 + 0.5, -p.getZ(i) / 16.48 + 0.5)
-  const face = bowlFace(id, A); trash.push(face)
-  const m = add(inner, new THREE.MeshPhysicalMaterial({ map: face, side: THREE.DoubleSide, ...gloss }), bowl, false)
-  if (id === 'foundry') { (m.material as THREE.MeshPhysicalMaterial).emissiveMap = face; (m.material as THREE.MeshPhysicalMaterial).emissive.set('#ff7a2a'); (m.material as THREE.MeshPhysicalMaterial).emissiveIntensity = 0.22 }
+  const face = bowlFace(id, A), lit = glowFace(id, A); trash.push(face, lit)
+  add(inner, new THREE.MeshPhysicalMaterial({ map: face, color: id === 'ice' ? '#5f7f92' : id === 'cup' ? '#c8c8c8' : '#9a9a9a', side: THREE.DoubleSide, emissive: '#ffffff', emissiveMap: lit, emissiveIntensity: id === 'foundry' ? 1.9 : 1.5, ...gloss }), bowl, false)
 
   // Rim, all the way round, cut open where the pockets are.
   const low = id === 'roof' ? 0.45 : 1, step = A.pockets ? TAU / A.pockets : TAU, W = A.pocketW ?? 0
@@ -73,24 +84,27 @@ export function buildArena(id: string, A: Arena): Arena3D {
   const L = wall.length
   for (let i = 0; i < N; i++) for (let j = 0; j < L - 1; j++) { const q = i * L + j; ix.push(q, q + 1, q + L, q + 1, q + L + 1, q + L) }
   const rim = new THREE.BufferGeometry(); rim.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); rim.setAttribute('color', new THREE.Float32BufferAttribute(cs, 3)); rim.setIndex(ix); rim.computeVertexNormals()
-  add(rim, new THREE.MeshPhysicalMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: id === 'scrap' ? 0.6 : 0.35, metalness: id === 'scrap' || id === 'cup' || id === 'foundry' ? 0.75 : 0, clearcoat: 0.6 }))
+  add(rim, new THREE.MeshPhysicalMaterial({ vertexColors: true, color: id === 'cup' ? '#b0b0b0' : '#7c7f88', side: THREE.DoubleSide, roughness: id === 'scrap' ? 0.6 : 0.35, metalness: id === 'scrap' || id === 'cup' || id === 'foundry' ? 0.75 : 0, clearcoat: 0.6 }))
 
   if (A.posts) for (const [x, z, r] of A.posts) {
     const y = height(Math.hypot(x, z))
     add(new THREE.CylinderGeometry(r * 0.92, r * 1.15, 0.9, 32).translate(x, y + 0.45, z), new THREE.MeshPhysicalMaterial({ color: '#f6f3ea', roughness: 0.4, clearcoat: 0.8 }))
     add(new THREE.TorusGeometry(r, 0.13, 12, 36).rotateX(Math.PI / 2).translate(x, y + 0.5, z), new THREE.MeshPhysicalMaterial({ color: '#1b1c20', roughness: 0.8 }))
-    add(new THREE.CylinderGeometry(r * 0.78, r * 0.92, 0.16, 32).translate(x, y + 0.98, z), new THREE.MeshStandardMaterial({ color: '#ffd21f', emissive: '#ff9a0a', emissiveIntensity: 0.5, roughness: 0.4 }))
+    add(new THREE.CylinderGeometry(r * 0.78, r * 0.92, 0.16, 32).translate(x, y + 0.98, z), new THREE.MeshStandardMaterial({ color: '#ffd21f', emissive: '#ff9a0a', emissiveIntensity: 2.2, roughness: 0.4 }))
   }
   if (A.spikes) {
     const g = new THREE.ConeGeometry(0.13, 0.55, 8), s = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: '#c9ced6', metalness: 1, roughness: 0.3 }), 72), d = new THREE.Object3D()
     for (let i = 0; i < 72; i++) { const a = (i / 72) * TAU; d.position.set(Math.cos(a) * 7.86, base + 0.5, Math.sin(a) * 7.86); d.rotation.set(0, -a, Math.PI / 2 - 0.25, 'YXZ'); d.updateMatrix(); s.setMatrixAt(i, d.matrix) }
     s.castShadow = true; bowl.add(s); trash.push(g, s.material as THREE.Material)
   }
+  // A light strip round the outside of the bowl, and the light it throws on the floor.
+  const strip = new THREE.Mesh(new THREE.TorusGeometry(9.27, 0.07, 8, 128).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: hdr(MOODS[id].strip, 3) })); strip.position.y = 0.25; bowl.add(strip); trash.push(strip.geometry, strip.material)
+  const pool = new THREE.Mesh(new THREE.RingGeometry(8.6, 15, 96, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: { c: { value: hdr(MOODS[id].strip, 0.26) } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 p; void main() { p = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 c; varying vec2 p; void main() { float d = (length(p) - 8.8) / 6.; gl_FragColor = vec4(c, pow(clamp(1. - d, 0., 1.), 3.)); }' })); pool.position.y = -0.73; group.add(pool); trash.push(pool.geometry, pool.material)
   // Four feet, so the bowl stands on the floor.
   for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.785; add(new THREE.CylinderGeometry(0.8, 0.95, 0.5, 20).translate(Math.cos(a) * 8.5, -0.5, Math.sin(a) * 8.5), new THREE.MeshStandardMaterial({ color: '#1d1e22', roughness: 0.9 }), group) }
   const ft = floorFace(id, A); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(4, 4); trash.push(ft)
   if (id === 'cup') ft.repeat.set(1, 1)
-  const fl = add(new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.92 }), group, false)
+  const fl = add(new THREE.PlaneGeometry(130, 130).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: ft, color: '#4a4c55', roughness: 0.62, metalness: 0.1 }), group, false)
   fl.position.y = -0.75
   return {
     group, bowl,

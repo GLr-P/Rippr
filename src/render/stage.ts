@@ -5,6 +5,7 @@ import { buildTop, weaponModel, bodyModel, partModel, plastic, type TopModel } f
 import { Particles, TrailFx, AuraFx } from './fx.ts'
 import { item, type Tier } from '../../shared/economy.ts'
 import { SKINS } from '../../shared/looks.ts'
+import { Post } from './post.ts'
 import { drawEmblem, canvas as make } from './paint.ts'
 
 /** A photo studio: big soft lights in a pale room, for clean highlights on plastic and metal. */
@@ -19,23 +20,24 @@ function studio(r: THREE.WebGLRenderer) {
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export class Stage {
-  r: THREE.WebGLRenderer; env: THREE.Texture; w = 1; h = 1
+  r: THREE.WebGLRenderer; env: THREE.Texture; post: Post; w = 1; h = 1
   constructor(c: HTMLCanvasElement) {
-    this.r = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: 'high-performance' })
+    this.r = new THREE.WebGLRenderer({ canvas: c, antialias: false, depth: false, powerPreference: 'high-performance' })
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap
-    this.r.toneMapping = THREE.NeutralToneMapping; this.r.toneMappingExposure = 1.05
-    this.env = studio(this.r)
+    this.env = studio(this.r); this.post = new Post(this.r)
     this.size()
     addEventListener('resize', () => this.size())
   }
-  size() { this.w = innerWidth; this.h = innerHeight; this.r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); this.r.setSize(this.w, this.h, false) }
-  render(s: THREE.Scene, c: THREE.Camera) { this.r.render(s, c) }
+  size() { this.w = innerWidth; this.h = innerHeight; this.post.size(this.w, this.h) }
+  /** Draws less sharp if this device can't keep up. */
+  watch(dt: number) { if (this.post.watch(dt)) this.size() }
+  render(s: THREE.Scene, c: THREE.Camera) { this.post.render(s, c) }
 }
 
 /** The solid color the top stands out from most. */
 function backdrop(k: { a: string; b: string }) {
   const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), far = (x: string, y: string) => { const [p, q] = [rgb(x), rgb(y)]; return Math.hypot((p[0] - q[0]) * 0.8, (p[1] - q[1]) * 1.2, (p[2] - q[2]) * 0.7) }
-  return ['#f2a900', '#c4202c', '#1a55c9', '#0b8a72', '#e8601a', '#5b25ad', '#23262d'].map((c) => [c, Math.min(far(c, k.a), far(c, k.b) * 1.4)] as const).sort((x, y) => y[1] - x[1])[0][0]
+  return ['#f2a900', '#c4202c', '#1a55c9', '#0b8a72', '#e8601a', '#7a2be0', '#0fb8d8'].map((c) => [c, Math.min(far(c, k.a), far(c, k.b) * 1.4)] as const).sort((x, y) => y[1] - x[1])[0][0]
 }
 
 const CAP: Record<Tier, [string, string, boolean]> = { plain: ['#12a08c', '#f1f1ec', false], chrome: ['#cfd5dd', '#1f5fd6', true], gold: ['#e8ae1c', '#17181b', true] }
@@ -51,23 +53,25 @@ export function capsuleModel(t: Tier) {
   return g
 }
 
+const WHITE = new THREE.Color('#fff'), COLD = new THREE.Color('#3a6aff')
 export class Showroom {
   scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(26, 1, 0.1, 100)
   private p = new Particles(160); private top: TopModel | null = null; private trail: TrailFx | null = null; private aura: AuraFx | null = null
   private key = ''; private turn = 0; private weaponTurn = 0; private now = 0; private spin = 0
-  private back: THREE.Color; private want: THREE.Color; private plate: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshPhysicalMaterial>; private floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>
+  private dark = new THREE.Color(); private fog = new THREE.Fog('#000', 9, 24); private back: THREE.Color; private want: THREE.Color; private plate: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshPhysicalMaterial>; private neon: THREE.Mesh<THREE.TorusGeometry, THREE.MeshBasicMaterial>; private sides: THREE.DirectionalLight[]
   rect: Rect = { x: 0, y: 0, w: 1, h: 1 }
   drag = 0; tilt = 0.62; mode: 'top' | 'run' | 'capsule' | 'none' = 'top'
   private wantTilt = 0.62; private pop = 0
   private cap: THREE.Group | null = null; private capT = 0; private opened = false
   constructor(env: THREE.Texture) {
-    this.scene.environment = env; this.scene.environmentIntensity = 0.5
-    this.back = new THREE.Color('#1246c8'); this.want = this.back.clone(); this.scene.background = this.back
-    const l = new THREE.DirectionalLight('#fff8ee', 1.75); l.position.set(-3, 7, 4); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); Object.assign(l.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 16 }); l.shadow.bias = -0.0008; l.shadow.normalBias = 0.02
-    this.scene.add(l, this.p.group)
+    this.scene.environment = env; this.scene.environmentIntensity = 0.16
+    this.back = new THREE.Color('#1246c8'); this.want = this.back.clone(); this.scene.background = this.dark; this.scene.fog = this.fog
+    const l = new THREE.SpotLight('#ffe8cc', 2.6, 0, 0.42, 0.9, 0); l.position.set(-3, 9, 4); l.castShadow = true; l.shadow.mapSize.set(1024, 1024); Object.assign(l.shadow.camera, { near: 4, far: 18 }); l.shadow.bias = -0.0008; l.shadow.normalBias = 0.02
+    this.sides = [-1, 1].map((s) => { const d = new THREE.DirectionalLight('#fff', s < 0 ? 2 : 1.3); d.position.set(s * 7, 2.6, -5); return d }); this.scene.add(l, ...this.sides, this.p.group)
     this.plate = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.4, 0.24, 96), new THREE.MeshPhysicalMaterial({ roughness: 0.4, clearcoat: 0.6 })); this.plate.position.y = -0.14; this.plate.receiveShadow = true; this.plate.castShadow = true
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.3 })); this.floor.position.y = -0.27; this.floor.receiveShadow = true
-    this.scene.add(this.plate, this.floor)
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#1c1e25', roughness: 0.45, metalness: 0.2 })); floor.position.y = -0.27; floor.receiveShadow = true
+    this.neon = new THREE.Mesh(new THREE.TorusGeometry(2.42, 0.035, 8, 96).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial()); this.neon.position.y = -0.2
+    this.scene.add(this.plate, floor, this.neon)
   }
   set(l: Loadout) {
     const key = JSON.stringify([l.w, l.a, l.t, l.c, l.m, l.look])
@@ -79,10 +83,10 @@ export class Showroom {
     this.want.set(backdrop(SKINS[l.look.skin]))
   }
   capsule(t: Tier) { if (this.cap) this.scene.remove(this.cap); this.cap = capsuleModel(t); this.capT = 0; this.opened = false; this.scene.add(this.cap); this.mode = 'capsule'; this.want.set({ plain: '#e8601a', chrome: '#3a1a6a', gold: '#8a1420' }[t]) }
-  openCapsule(color: string) { this.opened = true; this.capT = 0; this.p.burst('star', 26, 0, 1, 0, 5, { a: color, b: '#ffffff', s: 0.16, life: 1, up: 6, vr: 6, g: 7 }); this.p.burst('square', 22, 0, 1, 0, 5, { a: '#ffffff', b: color, s: 0.09, life: 1, up: 6, vr: 8, g: 7 }) }
+  openCapsule(color: string) { this.opened = true; this.capT = 0; for (const h of this.cap?.children ?? []) { const m = (h.children[2] as THREE.Mesh).material as THREE.MeshStandardMaterial; m.emissive.set(color); m.emissiveIntensity = 1.6 } this.p.burst('star', 26, 0, 1, 0, 5, { a: color, b: '#ffffff', s: 0.16, life: 1, up: 6, vr: 6, g: 7 }); this.p.burst('square', 22, 0, 1, 0, 5, { a: '#ffffff', b: color, s: 0.09, life: 1, up: 6, vr: 8, g: 7 }) }
   private wasMode = ''
   draw(dt: number, st: Stage) {
-    this.now += dt; this.back.lerp(this.want, Math.min(1, dt * 5)); this.plate.material.color.copy(this.back).multiplyScalar(0.5)
+    this.now += dt; this.back.lerp(this.want, Math.min(1, dt * 5)); this.plate.material.color.set('#1a1b20'); this.dark.copy(this.back).multiplyScalar(0.03); this.fog.color.copy(this.dark); this.neon.material.color.copy(this.back).multiplyScalar(4).addScalar(0.15); this.sides[0].color.copy(this.back).lerp(WHITE, 0.15); this.sides[1].color.copy(this.back).lerp(COLD, 0.6)
     const isCap = this.mode === 'capsule'
     if (this.mode !== this.wasMode) { this.wasMode = this.mode; this.p.clear() }
     if (this.top) this.top.group.visible = this.mode === 'top' || this.mode === 'run'
@@ -112,6 +116,7 @@ export class Showroom {
     this.tilt += (this.wantTilt - this.tilt) * Math.min(1, dt * 5)
     c.aspect = W / H
     const need = Math.max(2.6 / (rw / H), 1.75 / (rh / H)), dist = need / Math.tan((c.fov * Math.PI) / 360)
+    this.fog.near = dist * 0.95; this.fog.far = dist * 1.7
     c.position.set(0, 0.55 + Math.sin(this.tilt) * dist, Math.cos(this.tilt) * dist); c.lookAt(0, 0.55, 0)
     c.setViewOffset(W, H, W / 2 - (R.x + R.w / 2) * W, H / 2 - (R.y + R.h / 2) * H, W, H)
     c.updateProjectionMatrix()

@@ -69,6 +69,7 @@ class App {
     this.s.fresh = this.s.fresh.filter((k) => k !== key)
     sfx.equip(); this.show.set(this.s.build); this.changed()
   }
+  useSet(i: number) { E.useSet(this.s, i); this.show.set(this.s.build); sfx.equip(); this.changed() }
   isOn(key: string) { const b = this.s.build, id = key.slice(2); return { w: b.w === id, a: b.a === id, t: b.t === id, c: b.c === id, m: b.m.includes(id), f: b.look.frame === id, k: b.look.skin === id, e: b.look.emblem === id, l: b.look.trail === id, u: b.look.aura === id }[key[0]] ?? false }
   upgrade(key: string) { if (E.upgrade(this.s, key)) { sfx.up(); this.changed() } else sfx.no() }
   buy(key: string) { const p = E.price(this.s, key); if (this.s.own[key] || this.s.coins < p || !E.canBuy(this.s, key)) return sfx.no(); this.s.coins -= p; E.gain(this.s, key); sfx.coin(); this.say(`${E.item(key).name} is yours`); this.changed() }
@@ -96,6 +97,7 @@ class App {
   begin(src: Source) {
     this.view?.dispose(); this.result = null; this.doneT = 0; this.powerT = 0; this.power = 0
     this.view = new FightView(src.arena, src.loads, this.st.env, document.getElementById('over') as HTMLCanvasElement); this.view.me = src.me
+    const extra = this.view.spares(); this.view.scene.add(extra); this.st.post.prepare(this.view.scene, this.view.camera); this.view.scene.remove(extra)
     this.aimAt = src.me ? Math.PI + 0.35 : 0.35; if (src.me === 0) this.aimAt = 0.35
     this.fight = src; this.frame = null; document.body.classList.add('fighting'); this.tell()
   }
@@ -148,7 +150,7 @@ class App {
     const real = Math.min(0.1, (t - this.last) / 1000); this.last = t
     if (document.hidden) return
     const f = this.fight
-    if (!f || !this.view) { this.show.draw(real, this.st); paintThumbs(); return }
+    if (!f || !this.view) { this.st.post.mood = { shade: '#1a2a6a', dark: 0.6 }; this.show.draw(real, this.st); paintThumbs(); return }
     const slow = f.over && !(f instanceof NetFight) ? (this.doneT < 1.1 ? 0.35 : 1) : 1
     if (f.phase === 'aim') { this.powerT += real; const u = (this.powerT / 0.85) % 2; this.power = u < 1 ? u : 2 - u }
     const { f: fr, ev } = f.tick(real * slow)
@@ -158,7 +160,7 @@ class App {
     if (f.over) { this.doneT += real; const l = fr.tops[f.over.won ? 1 - f.me : f.me]; this.view.focus = this.doneT < 1.5 && f.over.how !== 'left' ? new THREE.Vector3(Math.max(-9, Math.min(9, l.x)), 1, Math.max(-9, Math.min(9, l.y))) : null; if (this.doneT > 1.7 && !this.result) this.finish() }
     playEvents(ev); whir(f.phase === 'run' && !f.over ? 0.3 + 0.7 * fr.tops.reduce((a, q) => a + (q.fl & FL.out ? 0 : q.hp / q.max), 0) / 2 : 0)
     this.view.draw(fr, ev, real * slow, this.st.w, this.st.h)
-    this.st.render(this.view.scene, this.view.camera)
+    this.st.post.mood = { shade: this.view.mood.left, dark: 0.8 }; this.st.render(this.view.scene, this.view.camera); if (f.phase === 'run') this.st.watch(real)
     this.onFrame?.(fr)
   }
   private finish() {

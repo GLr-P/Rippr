@@ -43,7 +43,7 @@ function Jar() {
   const a = useApp(), [, tick] = useState(0)
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t) }, [])
   const n = E.jar(a.s, Date.now()), full = E.incomePerMin(a.s) * E.jarHours(a.s) * 60
-  return <div class="jar"><div class="fill" style={{ flex: 1 }}><b>Coin jar</b><div class="soft num">{E.incomePerMin(a.s).toFixed(0)} coins a minute, also while you’re away{n >= Math.floor(full) ? '. It’s full' : ''}</div></div><button class="btn quiet" style={{ background: '#fff' }} disabled={n < 1} onClick={() => a.collect()}><Coins n={n} /></button></div>
+  return <div class="jar"><div class="fill" style={{ flex: 1 }}><b>Coin jar</b><div class="soft num">{E.incomePerMin(a.s).toFixed(0)} coins a minute, also while you’re away{n >= Math.floor(full) ? '. It’s full' : ''}</div></div><button class="btn quiet"  disabled={n < 1} onClick={() => a.collect()}><Coins n={n} /></button></div>
 }
 function Play() {
   const a = useApp(), s = a.s, [ch, setCh] = useState(Math.floor(a.stage / 6))
@@ -56,6 +56,7 @@ function Play() {
     <div class="foes">{[0, 1, 2, 3, 4, 5].map((i) => { const k = ch * 6 + i, q = foeAt(k); return <button key={k} class={`foe ${q.boss ? 'boss' : ''} ${k < s.beaten ? 'won' : k > s.beaten ? 'lock' : ''}`} aria-pressed={k === n} aria-label={k > s.beaten ? 'Locked' : q.name} onClick={() => { a.stage = k; sfx.tap(); a.tell() }}><TopPic l={q.l} /></button> })}</div>
     <div class={'versus ' + (f.boss ? 'boss' : '')}>{locked ? null : <TopPic l={f.l} />}<div class="facts"><h2>{locked ? 'Locked' : f.name}</h2>{locked ? <span class="soft">Beat everyone before them first.</span> : <><span class="soft">{f.boss ? 'Boss, level' : 'Level'} {f.level}</span><span>{WEAPONS[f.l.w].name}</span><span>{ARMORS[f.l.a].name}</span><span>Special: {CORES[f.l.c].special}</span></>}</div></div>
     <button class="btn go tall wide" disabled={locked} onClick={() => { wake(); a.campaign(n) }}>{won ? 'Fight again' : 'Fight'}</button>
+    <Sets />
     {!locked && <div class="row soft" style={{ justifyContent: 'center', color: 'inherit' }}>For a win: <Coins n={r.coins} /> <span style={{ display: 'inline-flex', transform: 'scale(.45)', margin: '-20px -14px' }}><Ball t={r.tier} /></span> {E.CAPSULES[r.tier].name.toLowerCase()}</div>}
     <Jar />
   </div>
@@ -76,12 +77,26 @@ export function describe(key: string) {
   if (key[0] === 't') return { sub: 'Tip', text: TIPS[id].text }
   return { sub: LABEL[key[0] as Slot].replace('Chips', 'Chip'), text: it.text ?? 'Looks only.' }
 }
+/** Saved builds: tap one to put it on. */
+function Sets({ edit, used }: { edit?: boolean; used?: () => void }) {
+  const a = useApp(), s = a.s, cur = s.sets[s.set], same = cur && E.sameBuild(cur.build, s.build), [sure, setSure] = useState(false)
+  useEffect(() => setSure(false), [s.set])
+  if (!edit && !s.sets.length) return null
+  return <div class="stack" style={{ gap: '10px' }}><div class="row"><h3 class="fill">Saved builds</h3><span class="soft num">{s.sets.length} of {E.MAX_SETS}</span></div>
+    <div class="sets">{s.sets.map((q, i) => <button class="set" key={i} aria-pressed={i === s.set} onClick={() => { a.useSet(i); used?.() }}><TopPic l={q.build} /><span>{q.name}</span></button>)}
+      {edit && s.sets.length < E.MAX_SETS && <button class="set add" onClick={() => { E.saveSet(s); sfx.equip(); a.changed() }}><span class="pic"><b>+</b></span><span>Save this</span></button>}</div>
+    {edit && cur && <div class="row"><input type="text" class="fill" aria-label="Build name" maxLength={16} value={cur.name} onChange={(e) => { cur.name = e.currentTarget.value.trim() || cur.name; a.changed() }} />
+      {!same && <button class="btn go" onClick={() => { cur.build = structuredClone(s.build); sfx.up(); a.changed() }}>Save changes</button>}
+      <button class="btn quiet" onClick={() => { if (!sure) return setSure(true); E.dropSet(s, s.set); a.changed() }}>{sure ? 'Really?' : 'Delete'}</button></div>}
+  </div>
+}
 function Build() {
   const a = useApp(), s = a.s, slot = a.slot, on = Object.keys(s.own).find((k) => k[0] === slot && a.isOn(k))
   const [sel, setSel] = useState<string | null>(null), key = sel && sel[0] === slot ? sel : on ?? null
   useEffect(() => { a.display({ run: slot === 'l' || slot === 'u', down: slot === 'f' || slot === 'k' || slot === 'e' }); return () => a.display({ run: false, down: false }) }, [slot])
   const keys = sortKeys(Object.keys(E.SLOTS[slot].all).map((i) => `${slot}.${i}`), s), have = keys.filter((k) => s.own[k]).length, st = statsOf(E.ready(s))
   return <div class="stack">
+    <Sets edit used={() => setSel(null)} />
     <div class="tabs">{SLOT_ORDER.map((k) => <button key={k} aria-pressed={k === slot} onClick={() => { a.slot = k; setSel(null); a.preview(null); sfx.tap(); a.tell() }}>{LABEL[k]}{s.fresh.some((f) => f[0] === k) && <i />}</button>)}</div>
     {key && <Detail k={key} />}
     {E.GEAR.includes(slot) && <div class="stats">{BARS.map(([n, f]) => <div class="stat" key={n}>{n}<span class="bar"><i style={{ width: `${Math.max(4, Math.min(100, f(st) * 100))}%` }} /></span></div>)}</div>}
@@ -99,7 +114,7 @@ function Detail({ k }: { k: string }) {
   return <div class="detail">
     <div class="row" style={{ alignItems: 'start' }}><Pic k={k} /><div class="fill"><h3>{it.name}</h3><div class="row" style={{ gap: '10px', fontSize: '13px', fontWeight: 650, margin: '3px 0 4px' }}><Rarity r={it.r} /><span>{d.sub}</span></div><div style={{ fontSize: '14px' }}>{d.text}</div></div></div>
     {lv ? E.isGear(k) && (c ? <button class="btn wide" disabled={s.coins < c.coins || s.scrap < c.scrap} onClick={() => a.upgrade(k)}>Upgrade to level {lv + 1} <Coins n={c.coins} /> <Scraps n={c.scrap} /></button> : <b>Level {MAX_LEVEL}, as good as it gets.</b>)
-      : <div class="row">{E.isGear(k) && <button class="btn quiet fill" style={{ background: '#fff' }} onClick={() => { wake(); a.tryOut(k) }}>Try it</button>}<button class="btn go fill" disabled={!open || s.coins < p} onClick={() => a.buy(k)}>{open ? <>Buy <Coins n={p} /></> : `Beat bowl ${E.NEEDS[it.r]} first`}</button></div>}
+      : <div class="row">{E.isGear(k) && <button class="btn quiet fill"  onClick={() => { wake(); a.tryOut(k) }}>Try it</button>}<button class="btn go fill" disabled={!open || s.coins < p} onClick={() => a.buy(k)}>{open ? <>Buy <Coins n={p} /></> : `Beat bowl ${E.NEEDS[it.r]} first`}</button></div>}
   </div>
 }
 
@@ -107,7 +122,7 @@ function Detail({ k }: { k: string }) {
 function Caps() {
   const a = useApp(), s = a.s, left = 30 - s.pity
   return <div class="stack"><div><h2>Capsules</h2><div class="soft">You get one for every win. Each holds a part, a look and some coins.</div></div>
-    <div class="caps">{(['plain', 'chrome', 'gold'] as Tier[]).map((t) => { const c = E.CAPSULES[t], n = s.caps[t]; return <div class="cap" key={t}><Ball t={t} /><div class="fill" style={{ flex: 1 }}><h3>{c.name}{n ? ` × ${n}` : ''}</h3><div class="odds" title="Chances">{c.odds.map((o, i) => o ? <i key={i} style={{ width: o + '%', background: `var(--r${i})` }} /> : null)}</div><div class="soft num" style={{ fontSize: '12.5px', marginTop: '4px' }}>{c.odds.map((o, i) => o ? `${E.RARITY[i]} ${o}%` : '').filter(Boolean).join(', ')}</div></div>{n ? <button class="btn go" onClick={() => a.openCapsule(t)}>Open</button> : <button class="btn quiet" style={{ background: '#fff' }} disabled={s.coins < c.price} onClick={() => a.buyCapsule(t)}><Coins n={c.price} /></button>}</div> })}</div>
+    <div class="caps">{(['plain', 'chrome', 'gold'] as Tier[]).map((t) => { const c = E.CAPSULES[t], n = s.caps[t]; return <div class="cap" key={t}><Ball t={t} /><div class="fill" style={{ flex: 1 }}><h3>{c.name}{n ? ` × ${n}` : ''}</h3><div class="odds" title="Chances">{c.odds.map((o, i) => o ? <i key={i} style={{ width: o + '%', background: `var(--r${i})` }} /> : null)}</div><div class="soft num" style={{ fontSize: '12.5px', marginTop: '4px' }}>{c.odds.map((o, i) => o ? `${E.RARITY[i]} ${o}%` : '').filter(Boolean).join(', ')}</div></div>{n ? <button class="btn go" onClick={() => a.openCapsule(t)}>Open</button> : <button class="btn quiet"  disabled={s.coins < c.price} onClick={() => a.buyCapsule(t)}><Coins n={c.price} /></button>}</div> })}</div>
     <div class="soft">Doubles turn into scrap, which upgrades your parts. {left <= 1 ? 'The next capsule has a legendary part.' : `A legendary part is certain within ${left} capsules.`}</div></div>
 }
 function Opening() {
@@ -149,6 +164,7 @@ function Online() {
     <button class={'btn tall wide ' + (me?.ready ? 'quiet' : 'go')} disabled={!other} onClick={() => n.say({ t: 'ready', on: !me?.ready })}>{me?.ready ? (other?.ready ? 'Starting' : 'Waiting for ' + (other?.name ?? 'them')) : 'Ready'}</button>
     <button class="switch" role="switch" aria-checked={r.even} onClick={() => n.say({ t: 'even', on: !r.even })}><i /><span><b>Even levels</b><br /><span class="soft">Every part counts as level 5, no workshop upgrades.</span></span></button>
     <div class="stack" style={{ gap: '6px' }}><b>Bowl</b><div class="tabs">{Object.entries(ARENAS).map(([id, A]) => <button key={id} aria-pressed={r.arena === id} onClick={() => n.say({ t: 'arena', id })}>{A.name}</button>)}</div><span class="soft">{ARENAS[r.arena].text}</span></div>
+    <Sets />
     {name}<button class="btn quiet" onClick={() => a.leaveRoom()}>Leave the room</button>
   </div>
 }

@@ -4,11 +4,18 @@ import { TRAILS, AURAS, type Trail } from '../../shared/looks.ts'
 
 const TAU = Math.PI * 2
 export const height = (r: number) => 0.026 * Math.min(r, 7.68) ** 2
+/** Shaded from above without needing any lights, so it stays cheap and can glow. */
+const round = () => { const m = new THREE.MeshBasicMaterial(); m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float up;').replace('#include <begin_vertex>', '#include <begin_vertex>\nup = normalize(mat3(instanceMatrix) * normal).y;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float up;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .62 + .38 * up;') }; return m }
 type Shape = 'spark' | 'puff' | 'star' | 'square' | 'petal'
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; s: number; grow: number; g: number; a: THREE.Color; b: THREE.Color; r: number; vr: number; drag: number }
 
 const colors = new Map<string, THREE.Color>()
 export const col = (h: string) => { let c = colors.get(h); if (!c) colors.set(h, (c = new THREE.Color(h))); return c }
+
+/** Strong colors burn brighter than white, so sparks and fire glow. Greys stay as they are. */
+const hots = new Map<string, THREE.Color>(), hsl = { h: 0, s: 0, l: 0 }
+const hot = (h: string, k: number) => { const key = h + k; let c = hots.get(key); if (!c) { c = new THREE.Color(h); const m = Math.max(c.r, c.g, c.b), low = Math.min(c.r, c.g, c.b); c.getHSL(hsl); c.multiplyScalar(1 + k * m * (m > 0 ? (m - low) / m : 0)); hots.set(key, c) } return c }
+const HOT: Record<Shape, number> = { spark: 4, puff: 0.8, star: 2, square: 0.9, petal: 0.4 }
 
 export class Particles {
   group = new THREE.Group()
@@ -23,7 +30,7 @@ export class Particles {
       star: new THREE.ExtrudeGeometry(star, { depth: 0.25, bevelEnabled: false }).rotateX(-Math.PI / 2), petal: new THREE.SphereGeometry(1, 8, 5).scale(1, 0.2, 0.6),
     }
     for (const k of Object.keys(geo) as Shape[]) {
-      const mesh = new THREE.InstancedMesh(geo[k], k === 'puff' || k === 'petal' ? new THREE.MeshLambertMaterial({ emissive: '#ffffff', emissiveIntensity: 0 }) : new THREE.MeshBasicMaterial(), max)
+      const mesh = new THREE.InstancedMesh(geo[k], k === 'puff' || k === 'petal' ? round() : new THREE.MeshBasicMaterial(), max)
       mesh.frustumCulled = false; mesh.count = 0
       mesh.setColorAt(0, col('#ffffff'))
       this.sets.set(k, { mesh, list: [] }); this.group.add(mesh)
@@ -32,7 +39,7 @@ export class Particles {
   add(k: Shape, x: number, y: number, z: number, o: Partial<Omit<P, 'a' | 'b'>> & { a: string; b?: string }) {
     const s = this.sets.get(k)!
     if (s.list.length >= s.mesh.instanceMatrix.count) s.list.shift()
-    s.list.push({ x, y, z, vx: 0, vy: 0, vz: 0, t: 0, life: 0.5, s: 0.15, grow: -1, g: 0, r: Math.random() * TAU, vr: 0, drag: 0, ...o, a: col(o.a), b: col(o.b ?? o.a) })
+    s.list.push({ x, y, z, vx: 0, vy: 0, vz: 0, t: 0, life: 0.5, s: 0.15, grow: -1, g: 0, r: Math.random() * TAU, vr: 0, drag: 0, ...o, a: hot(o.a, HOT[k]), b: hot(o.b ?? o.a, HOT[k]) })
   }
   /** A burst in all directions, or around one angle. */
   burst(k: Shape, n: number, x: number, y: number, z: number, speed: number, o: Partial<Omit<P, 'a' | 'b'>> & { a: string; b?: string; ang?: number; spread?: number; up?: number }) {
@@ -72,7 +79,7 @@ class Ribbon {
   private pos: THREE.BufferAttribute; private colr: THREE.BufferAttribute
   private N = 34; private w: number; private a: THREE.Color; private b: THREE.Color; private rainbow: boolean; private side: number
   constructor(w: number, a: string, b: string, rainbow = false, side = 0) {
-    this.w = w; this.a = col(a); this.b = col(b); this.rainbow = rainbow; this.side = side
+    this.w = w; this.a = hot(a, 1.5); this.b = hot(b, 1.5); this.rainbow = rainbow; this.side = side
     const g = new THREE.BufferGeometry(), idx: number[] = []
     this.pos = new THREE.BufferAttribute(new Float32Array(this.N * 6), 3); this.colr = new THREE.BufferAttribute(new Float32Array(this.N * 8), 4)
     for (let i = 0; i < this.N - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
@@ -91,7 +98,7 @@ class Ribbon {
       let dx = o.x - q.x, dz = o.z - q.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l
       const u = Math.min(1, (now - p.t) / len), w = this.w * (1 - u), cx = p.x - dz * this.side, cz = p.z + dx * this.side
       this.pos.setXYZ(i * 2, cx - dz * w, p.y, cz + dx * w); this.pos.setXYZ(i * 2 + 1, cx + dz * w, p.y, cz - dx * w)
-      if (this.rainbow) c.setHSL((now * 0.6 + i * 0.05) % 1, 0.95, 0.55); else c.copy(this.a).lerp(this.b, u)
+      if (this.rainbow) c.setHSL((now * 0.6 + i * 0.05) % 1, 0.95, 0.55).multiplyScalar(1.8); else c.copy(this.a).lerp(this.b, u)
       const al = i < this.pts.length - 1 ? 0.92 * (1 - u * u) : 0
       this.colr.setXYZW(i * 2, c.r, c.g, c.b, al); this.colr.setXYZW(i * 2 + 1, c.r, c.g, c.b, al)
     }
@@ -135,7 +142,7 @@ export class TrailFx {
   dispose() { for (const r of this.ribbons) r.dispose() }
 }
 
-const flat = (c: string, o = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: o < 1, opacity: o, depthWrite: o === 1, side: THREE.DoubleSide })
+const flat = (c: string, o = 1) => new THREE.MeshBasicMaterial({ color: hot(c, 1.6), transparent: o < 1, opacity: o, depthWrite: o === 1, side: THREE.DoubleSide })
 export class AuraFx {
   group = new THREE.Group()
   private id: string; private acc = 0
@@ -146,7 +153,7 @@ export class AuraFx {
     const A = AURAS[id], g = this.group
     if (A.k === 'ring') { g.add(new THREE.Mesh(new THREE.RingGeometry(1.16, 1.3, 64).rotateX(-Math.PI / 2), flat(A.a)), new THREE.Mesh(new THREE.RingGeometry(1.36, 1.42, 64).rotateX(-Math.PI / 2), flat(A.b))); g.position.y = 0.08 }
     if (A.k === 'halo') for (const [r, c, t] of [[1.32, A.a, 0.32], [1.5, A.b, -0.24]] as const) { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 8, 64).rotateX(Math.PI / 2), flat(c)); m.rotation.x = t; m.position.y = 0.6; const h = new THREE.Group(); h.add(m); g.add(h); this.parts.push(h) }
-    if (A.k === 'orbs') for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(i % 2 ? 0.14 : 0.18, i % 2 ? 0 : 1), new THREE.MeshStandardMaterial({ color: i % 2 ? A.b : A.a, roughness: 0.25, emissive: i % 2 ? A.b : A.a, emissiveIntensity: 0.35 })); g.add(m); this.parts.push(m) }
+    if (A.k === 'orbs') for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.OctahedronGeometry(i % 2 ? 0.14 : 0.18, i % 2 ? 0 : 1), new THREE.MeshStandardMaterial({ color: i % 2 ? A.b : A.a, roughness: 0.25, emissive: i % 2 ? A.b : A.a, emissiveIntensity: 1.3 })); g.add(m); this.parts.push(m) }
     if (A.k === 'spikes') for (let i = 0; i < 10; i++) { const h = new THREE.Group(), m = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.55, 4).rotateZ(-Math.PI / 2), flat(i % 2 ? A.a : A.b)); m.position.set(1.45, 0.12, 0); h.rotation.y = (i / 10) * TAU; h.add(m); g.add(h); this.parts.push(m) }
   }
   update(p: Particles, x: number, y: number, z: number, now: number, dt: number, size = 1) {
@@ -171,27 +178,33 @@ export class AuraFx {
   }
 }
 
+/** A ring that lies on the curved bowl instead of cutting through it. */
+function onBowl() {
+  const at = { value: new THREE.Vector3() }, m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide })
+  m.onBeforeCompile = (s) => { s.uniforms.at = at; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 at;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat far = min(length(position.xz * at.z + at.xy), 7.68); transformed.y = .026 * far * far + .16;') }
+  return { m, at: at.value }
+}
 /** Shockwave rings and lightning, taken from a small pool. */
 export class Flashes {
   dispose() { this.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (!m.isMesh) return; m.geometry.dispose(); for (const x of [m.material].flat()) x.dispose(); if (m.isInstancedMesh) m.dispose() }) }
   group = new THREE.Group()
-  private rings: { m: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; t: number; life: number; r: number }[] = []
+  private rings: { m: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>; t: number; life: number; r: number; at: THREE.Vector3 }[] = []
   private bolts: { m: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; t: number; life: number }[] = []
   ring(x: number, z: number, r: number, c: string, life = 0.38) {
     let q = this.rings.find((a) => a.t >= a.life)
-    if (!q) { const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide })); q = { m, t: 0, life, r }; this.rings.push(q); this.group.add(m) }
-    q.t = 0; q.life = life; q.r = r; q.m.material.color.copy(col(c)); q.m.position.set(x, height(Math.hypot(x, z)) + 0.25, z); q.m.visible = true
+    if (!q) { const b = onBowl(), m = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 72).rotateX(-Math.PI / 2), b.m); m.frustumCulled = false; q = { m, t: 0, life, r, at: b.at }; this.rings.push(q); this.group.add(m) }
+    q.t = 0; q.life = life; q.r = r; q.m.material.color.copy(hot(c, 2.2)); q.m.position.set(x, 0, z); q.m.visible = true
   }
   bolt(a: THREE.Vector3, b: THREE.Vector3, c: string, w = 0.09, life = 0.16) {
     let q = this.bolts.find((k) => k.t >= k.life)
     if (!q) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(10 * 6), 3)); const idx: number[] = []; for (let i = 0; i < 9; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setIndex(idx); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); m.frustumCulled = false; q = { m, t: 0, life }; this.bolts.push(q); this.group.add(m) }
-    q.t = 0; q.life = life; q.m.visible = true; q.m.material.color.copy(col(c))
+    q.t = 0; q.life = life; q.m.visible = true; q.m.material.color.copy(hot(c, 6)).multiplyScalar(1.6)
     const p = q.m.geometry.attributes.position as THREE.BufferAttribute, dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l
     for (let i = 0; i < 10; i++) { const u = i / 9, off = i && i < 9 ? (Math.random() - 0.5) * 0.7 : 0, x = a.x + dx * u + nx * off, z = a.z + dz * u + nz * off, y = a.y + (b.y - a.y) * u + (i && i < 9 ? Math.random() * 0.4 : 0), h = w * (i && i < 9 ? 1 : 0.4); p.setXYZ(i * 2, x + nx * h, y, z + nz * h); p.setXYZ(i * 2 + 1, x - nx * h, y, z - nz * h) }
     p.needsUpdate = true
   }
   update(dt: number) {
-    for (const q of this.rings) if (q.t < q.life) { q.t += dt; const u = Math.min(1, q.t / q.life), s = q.r * (0.25 + 0.75 * (1 - (1 - u) ** 3)); q.m.scale.set(s, 1, s); q.m.material.opacity = 0.9 * (1 - u); if (u >= 1) q.m.visible = false }
+    for (const q of this.rings) if (q.t < q.life) { q.t += dt; const u = Math.min(1, q.t / q.life), s = q.r * (0.25 + 0.75 * (1 - (1 - u) ** 3)); q.m.scale.set(s, 1, s); q.at.set(q.m.position.x, q.m.position.z, s); q.m.material.opacity = 0.9 * (1 - u); if (u >= 1) q.m.visible = false }
     for (const q of this.bolts) if (q.t < q.life) { q.t += dt; if (q.t >= q.life) q.m.visible = false }
   }
 }

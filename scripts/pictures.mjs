@@ -9,5 +9,6 @@ await p.waitForTimeout(1500); await p.screenshot({ path: 'public/icon.png' })
 await p.setViewportSize({ width: 1200, height: 630 })
 await p.evaluate(() => { const { app } = window; app.s.build = { ...app.s.build, w: 'scythe', look: { frame: 'hurricane', skin: 'tiger', emblem: 'star', trail: 'fire', aura: 'none' } }; app.campaign(0); document.getElementById('over').style.display = 'none' })
 for (let i = 0; i < 40 && await p.evaluate(() => window.app.fight.phase === 'aim' ); i++) { await p.waitForTimeout(200); await p.keyboard.press('Space') }
+await p.evaluate(() => { const c = window.app.view.camera; c.setViewOffset(1200, 630, 120, 20, 960, 504) })
 for (let i = 0; i < 12; i++) { await p.waitForTimeout(250); await p.screenshot({ path: `shots/card${i}.png` }) }
 await b.close()

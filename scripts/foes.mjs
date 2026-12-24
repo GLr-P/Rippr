@@ -8,8 +8,8 @@ import { ARMORS, TIPS, CORES, CHIPS } from '../shared/gear.ts'
 const pick = (o) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)] }
 /** What a player has around fight n: random parts at the usual level, plus some workshop upgrades. */
 const player = (p) => { const lv = 1 + 5 * p; return { w: pick(WEAPONS), a: pick(ARMORS), t: pick(TIPS), c: pick(CORES), m: [pick(CHIPS), p > 0.08 ? pick(CHIPS) : ''], lv: Array.from({ length: 6 }, () => Math.max(1, Math.round(lv + (Math.random() - 0.5) * 1.6))), look: {}, up: { hp: 1 + 0.2 * p, atk: 1 + 0.15 * p, def: 0.09 * p, chg: 1 + 0.1 * p } } }
-/** Share of fights a typical player should win: 78% at the start, 36% at the end, bosses much less. */
-export const goal = (n) => { const p = n / (STAGES - 1); return n % 6 === 5 ? 0.42 - 0.2 * p : 0.78 - 0.42 * Math.pow(p, 0.6) }
+/** Share of fights a typical player should win: 78% at the start, 36% at the end, bosses 42% down to 30%. */
+export const goal = (n) => { const p = n / (STAGES - 1); return n % 6 === 5 ? 0.42 - 0.12 * p : 0.78 - 0.42 * Math.pow(p, 0.6) }
 const rate = async (mul, per) => {
   const jobs = []
   for (let n = 0; n < STAGES; n++) for (let i = 0; i < per; i++) { const f = foeAt(n, mul[n]); jobs.push({ a: player(n / (STAGES - 1)), b: f.l, arena: CHAPTERS[f.chapter].arena, seed: 1 + Math.floor(Math.random() * 1e9), sa: 0.6, sb: f.skill }) }

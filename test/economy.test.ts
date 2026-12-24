@@ -38,3 +38,27 @@ test('a cheated online build is cut down to what is possible', () => {
   expect(b.lv).toEqual([10, 1, 1, 1, 1, 1]); expect(b.up!.hp).toBe(1.3)
 })
 test('six different deals every time', () => { for (let i = 0; i < 200; i++) { const d = E.dealsFor(i * 4 * 3600_000); expect(new Set(d).size).toBe(6); d.forEach((k) => expect(E.item(k)).toBeTruthy()) } })
+
+test('saved builds can be kept, used, changed and dropped, and survive a reload', () => {
+  const s = E.newSave(0)
+  s.own['w.spear'] = 1
+  expect(E.saveSet(s, 'First')).toBe(true)
+  s.build.w = 'spear'; s.build.look.skin = 'cherry'
+  expect(E.saveSet(s)).toBe(true)
+  expect(E.sameBuild(s.sets[0].build, s.build)).toBe(false)
+  E.useSet(s, 0)
+  expect([s.build.w, s.build.look.skin, s.set]).toEqual(['sword', 'cobalt', 0])
+  s.build.w = 'hammer'
+  expect(s.sets[0].build.w).toBe('sword')
+  const back = E.repair(JSON.parse(JSON.stringify(s)), 0)
+  expect(back.sets.map((q) => q.name)).toEqual(['First', 'Build 2'])
+  // A build with something you don't own, or a broken one, is left out.
+  const bad = JSON.parse(JSON.stringify(s)); bad.sets[1].build.w = 'scythe'; bad.sets.push({ name: 'x' }, null); bad.set = 9
+  expect([E.repair(bad, 0).sets.length, E.repair(bad, 0).set]).toEqual([1, -1])
+  // Saves from before this existed.
+  const old = JSON.parse(JSON.stringify(s)); delete old.sets; delete old.set
+  expect([E.repair(old, 0).sets.length, E.repair(old, 0).set]).toEqual([0, -1])
+  E.dropSet(s, 0); expect([s.sets.length, s.set]).toEqual([1, -1])
+  while (s.sets.length < E.MAX_SETS) E.saveSet(s)
+  expect(E.saveSet(s)).toBe(false)
+})

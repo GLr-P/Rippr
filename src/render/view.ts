@@ -8,6 +8,7 @@ import { SKINS } from '../../shared/looks.ts'
 import { WEAPONS } from '../../shared/weapons.ts'
 import { buildTop, entModel, hasEnt, coreColor, RING_Y, type TopModel } from './top3d.ts'
 import { buildArena, type Arena3D } from './arena3d.ts'
+import { MOODS, Air, hdr, type Mood } from './mood.ts'
 import { Particles, TrailFx, AuraFx, Flashes, height } from './fx.ts'
 
 const TAU = Math.PI * 2
@@ -31,7 +32,7 @@ class TopView {
     this.m = buildTop(l); this.trail = new TrailFx(l.look.trail); this.aura = new AuraFx(l.look.aura)
     this.root.add(this.m.group, this.trail.group); this.m.group.add(this.aura.group)
     const T = this.tools, flat = (c: string, o: number) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide })
-    if (l.w === 'laser') { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' })), new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1, 10).rotateZ(Math.PI / 2).translate(0.5, 0, 0), flat('#ff1f3a', 0.6))); g.position.set(1.6, 0.05, 0); this.m.weapon.add(g); T.beam = g }
+    if (l.w === 'laser') { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 8).rotateZ(Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: '#ffffff' })), new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 1, 10).rotateZ(Math.PI / 2).translate(0.5, 0, 0), new THREE.MeshBasicMaterial({ color: hdr('#ff1f3a', 5), transparent: true, opacity: 0.6, depthWrite: false }))); g.position.set(1.6, 0.05, 0); this.m.weapon.add(g); T.beam = g }
     if (l.w === 'glove') { const g = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: '#cfd5dd', metalness: 1, roughness: 0.3 }), tg = new THREE.TorusGeometry(0.15, 0.028, 6, 16).rotateY(Math.PI / 2); for (let i = 0; i < 9; i++) { const r = new THREE.Mesh(tg, mt); r.position.x = i / 9; g.add(r) } g.position.x = 1.15; this.m.weapon.add(g); T.spring = g }
     if (l.w === 'flail') { const g = new THREE.Group(), mt = new THREE.MeshStandardMaterial({ color: '#cfd5dd', metalness: 1, roughness: 0.35 }), tg = new THREE.TorusGeometry(0.09, 0.028, 6, 12).scale(1.3, 1, 1); for (let i = 0; i < 8; i++) g.add(new THREE.Mesh(tg, mt)); this.root.add(g); T.chain = g }
     if (l.w === 'harpoon') { const r = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshStandardMaterial({ color: '#c9a368', roughness: 0.8 })); this.root.add(r); T.rope = r }
@@ -68,29 +69,42 @@ export class FightView {
   private zoneGeo = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2)
   private blob: THREE.BufferGeometry
   focus: THREE.Vector3 | null = null
-  private key: THREE.DirectionalLight
+  private key: THREE.SpotLight; mood: Mood; private air: Air; private glows: THREE.PointLight[]; private flash: THREE.PointLight
   constructor(arena: string, loads: [Loadout, Loadout], env: THREE.Texture, overlay: HTMLCanvasElement) {
     const A = ARENAS[arena]
     this.g = overlay.getContext('2d')!
-    this.scene.background = new THREE.Color(A.floor).multiplyScalar(0.5)
-    this.scene.fog = new THREE.Fog(this.scene.background, 48, 95)
-    this.scene.environment = env; this.scene.environmentIntensity = 0.55
+    const M = (this.mood = MOODS[arena])
+    this.scene.background = new THREE.Color(M.dark)
+    this.scene.fog = new THREE.Fog(this.scene.background, 34, 62)
+    this.scene.environment = env; this.scene.environmentIntensity = 0.13
     this.world = buildArena(arena, A); this.scene.add(this.world.group)
-    const key = (this.key = new THREE.DirectionalLight('#fff6e8', 1.9)); key.position.set(-9, 22, 7); key.castShadow = true
-    key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 4, far: 48 }); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.03
-    this.scene.add(key, new THREE.HemisphereLight('#ffffff', A.floor, 0.7))
+    // One big lamp over the bowl, two colored lights low behind it.
+    const key = (this.key = new THREE.SpotLight(M.lamp, 2.5, 0, 0.4, 0.9, 0)); key.position.set(-6, 24, 5); key.castShadow = true
+    key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { near: 10, far: 40 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03
+    const l = new THREE.DirectionalLight(M.left, 1.1), r = new THREE.DirectionalLight(M.right, 0.9); l.position.set(-14, 6, -9); r.position.set(14, 5, -7)
+    this.glows = [0, 1].map((i) => new THREE.PointLight(coreColor(loads[i].c), 16, 6, 1.6)); this.flash = new THREE.PointLight('#ffffff', 0, 14, 1.4)
+    this.air = new Air(M); this.scene.add(key, l, r, new THREE.HemisphereLight(M.left, M.dark, 0.12), this.air.mesh); this.world.bowl.add(...this.glows, this.flash)
     this.tops = [new TopView(loads[0]), new TopView(loads[1])]
     for (const t of this.tops) this.world.bowl.add(t.root)
     this.world.bowl.add(this.p.group, this.f.group)
     const s = new THREE.Shape(); [[1.5, -0.16], [3.6, -0.16], [3.6, -0.5], [4.7, 0], [3.6, 0.5], [3.6, 0.16], [1.5, 0.16]].forEach(([x, y]) => s.lineTo(x, y))
     this.arrow = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelSize: 0.04, bevelThickness: 0.04, bevelSegments: 1 }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 }))
-    this.marks = ['#2fd15a', '#ff4a3a'].map((c) => { const m = new THREE.Mesh(new THREE.RingGeometry(1.32, 1.46, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9, depthWrite: false })); this.world.bowl.add(m); return m })
+    this.marks = ['#2fd15a', '#ff4a3a'].map((c) => { const m = new THREE.Mesh(new THREE.RingGeometry(1.32, 1.46, 56).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: hdr(c, 1.5), transparent: true, opacity: 0.85, depthWrite: false })); this.world.bowl.add(m); return m })
     this.arrow.visible = false; this.world.bowl.add(this.arrow)
     // A splat: a circle with a wavy edge.
     const b = new THREE.Shape(Array.from({ length: 48 }, (_, i) => { const a = (i / 48) * TAU, r = 1 + 0.1 * Math.sin(a * 5) + 0.06 * Math.sin(a * 9 + 1); return new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r) }))
     this.blob = new THREE.ExtrudeGeometry(b, { depth: 0.02, bevelSize: 0.06, bevelThickness: 0.05, bevelSegments: 2 }).rotateX(-Math.PI / 2)
   }
 
+  /** Everything that can turn up later in a fight, for preparing it at the start. */
+  spares() {
+    const g = new THREE.Group(), geo = this.zoneGeo
+    for (const m of [...Object.values(special), ...Object.values(this.zoneMats), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })]) g.add(new THREE.Mesh(geo, m))
+    for (const k of ['arrow', 'bomb', 'mine', 'bat', 'mini', 'flail', 'ball']) g.add(entModel(k))
+    this.f.ring(0, 0, 1, '#ffffff', 0.01); this.f.bolt(new THREE.Vector3(), new THREE.Vector3(1, 0, 0), '#ffffff', 0.01, 0.01)
+    return g
+  }
+  private light(x: number, z: number, c: string, k: number) { if (k < this.flash.intensity) return; this.flash.color.set(c); this.flash.intensity = k; this.flash.position.set(x, height(Math.hypot(x, z)) + 1.8, z) }
   private at(x: number, z: number, up = 0) { return new THREE.Vector3(x, height(Math.hypot(x, z)) + up, z) }
 
   draw(fr: Frame, ev: Ev[], dt: number, w: number, h: number) {
@@ -100,6 +114,9 @@ export class FightView {
     F.tops.forEach((t, i) => this.top(i, F, dt))
     F.tops.forEach((t, i) => { const m = this.marks[i === this.me ? 0 : 1], n = slopeAt(t.x, t.y); m.visible = !(t.fl & FL.out) && t.hp > 0; m.position.set(t.x, height(Math.hypot(t.x, t.y)) + 0.07, t.y); m.scale.setScalar(t.size); m.quaternion.setFromUnitVectors(UP, new THREE.Vector3(n.x, 1, n.z).normalize()) })
     this.things(F, dt)
+    F.tops.forEach((t, i) => { const g = this.glows[i]; g.position.set(t.x, height(Math.hypot(t.x, t.y)) + 0.45 + t.z, t.y); g.intensity = t.fl & FL.out || t.hp <= 0 ? 0 : 2.5 + 5 * t.meter })
+    this.flash.intensity *= Math.exp(-dt * 9); if (this.flash.intensity < 0.3) this.flash.intensity = 0
+    this.air.update(this.now, h)
     this.p.update(dt); this.f.update(dt); this.world.tilt(F.t)
     this.owedT -= dt
     if (this.owedT <= 0) { this.owedT = 0.2; this.owed.forEach((n, i) => { if (n >= 0.5) this.number(F.tops[i], String(Math.max(1, Math.round(n))), i === this.me ? '#ff5a4a' : '#ffffff', Math.min(1.7, 0.8 + n * 0.055)); this.owed[i] = n >= 0.5 ? 0 : n }) }
@@ -199,12 +216,12 @@ export class FightView {
     for (const [id, o] of this.ents) if (!this.seen.has(id)) { this.world.bowl.remove(o); this.ents.delete(id) }
   }
   private zoneMats: Record<string, THREE.Material> = {
-    poison: new THREE.MeshPhysicalMaterial({ color: '#58d010', roughness: 0.12, clearcoat: 1, emissive: '#2a7a00', emissiveIntensity: 0.4 }), glue: new THREE.MeshPhysicalMaterial({ color: '#fff0b0', roughness: 0.15, clearcoat: 1 }),
-    fire: new THREE.MeshStandardMaterial({ color: '#2a1610', roughness: 1, emissive: '#ff3a0a', emissiveIntensity: 0.35 }), hole: new THREE.MeshBasicMaterial({ color: '#07030d' }), swirl: new THREE.MeshBasicMaterial({ color: '#a34aff', side: THREE.DoubleSide }), swirl2: new THREE.MeshBasicMaterial({ color: '#4a1aa0', side: THREE.DoubleSide }),
+    poison: new THREE.MeshPhysicalMaterial({ color: '#58d010', roughness: 0.12, clearcoat: 1, emissive: '#3aa000', emissiveIntensity: 0.75 }), glue: new THREE.MeshPhysicalMaterial({ color: '#fff0b0', roughness: 0.15, clearcoat: 1 }),
+    fire: new THREE.MeshStandardMaterial({ color: '#2a1610', roughness: 1, emissive: '#ff3a0a', emissiveIntensity: 1.6 }), hole: new THREE.MeshBasicMaterial({ color: '#07030d' }), swirl: new THREE.MeshBasicMaterial({ color: hdr('#a34aff', 3), side: THREE.DoubleSide }), swirl2: new THREE.MeshBasicMaterial({ color: '#4a1aa0', side: THREE.DoubleSide }),
   }
   private make(e: EntF): THREE.Object3D {
     if (hasEnt(e.k)) return entModel(e.k)
-    if (e.k === 'mark') return new THREE.Mesh(new THREE.RingGeometry(0.72, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff3a1a', transparent: true, depthWrite: false }))
+    if (e.k === 'mark') return new THREE.Mesh(new THREE.RingGeometry(0.72, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: hdr('#ff3a1a', 3), transparent: true, depthWrite: false }))
     if (e.k === 'hole') { const g = new THREE.Group(); g.add(new THREE.Mesh(this.zoneGeo, this.zoneMats.hole)); const arc = (r: number, m: THREE.Material) => { const q = new THREE.Group(); for (let i = 0; i < 3; i++) { const a = new THREE.Mesh(new THREE.RingGeometry(r, r + 0.22, 24, 1, (i / 3) * TAU, 1.4).rotateX(-Math.PI / 2), m); a.position.y = 0.05; q.add(a) } return q }; g.add(arc(1.05, this.zoneMats.swirl), arc(1.42, this.zoneMats.swirl2)); return g }
     const m = new THREE.Mesh(this.blob, this.zoneMats[e.k] ?? this.zoneMats.poison); m.receiveShadow = true; m.rotation.y = e.a
     const g = new THREE.Group(); g.add(m); return g
@@ -217,15 +234,15 @@ export class FightView {
     const Y = (x: number, z: number) => height(Math.hypot(x, z)) + 0.95
     const foeCol = (i: number) => this.tops[i]?.color ?? '#ffffff'
     switch (k) {
-      case 'hit': this.owed[a] += d; if (d > 9) this.shake = Math.max(this.shake, Math.min(0.55, d * 0.022)); break
+      case 'hit': this.owed[a] += d; if (d > 7) this.light(b, c, '#ffb060', Math.min(40, d * 2)); if (d > 9) this.shake = Math.max(this.shake, Math.min(0.55, d * 0.022)); break
       case 'cut': if (c > 0.8) { P.burst('spark', Math.min(12, 3 + c), a, Y(a, b), b, 9, { a: '#fff6c8', b: '#ff8a1a', s: 0.24, life: 0.28 }); P.burst('square', Math.min(5, c / 2), a, Y(a, b), b, 5, { a: '#cfd5dd', s: 0.11, life: 0.6, vr: 9 }) } break
       case 'clink': P.burst('spark', 9, a, Y(a, b), b, 8, { a: '#ffffff', b: '#ffd23a', s: 0.24, life: 0.24 }); break
       case 'body': P.burst('spark', Math.min(16, 4 + c), a, Y(a, b) - 0.35, b, 5 + c * 0.5, { a: '#fff0b0', b: '#ff7a1a', s: 0.22, life: 0.3 }); this.shake = Math.max(this.shake, Math.min(0.4, c * 0.02)); break
-      case 'boom': this.f.ring(a, b, c + 0.8, '#fff0b0'); P.burst('puff', 16, a, Y(a, b) - 0.5, b, c * 5, { a: '#ffe27a', b: '#e0300a', s: 0.5, life: 0.42, drag: 3, up: 6, g: 2 }); P.burst('puff', 7, a, Y(a, b) - 0.4, b, c * 3, { a: '#5a5d64', b: '#2a2b30', s: 0.42, life: 0.8, drag: 3, up: 5, g: -1 }); this.shake = Math.max(this.shake, 0.32); break
-      case 'zap': { const p = this.at(a, b, 1.3), q = this.at(c, d, 0.9); this.f.bolt(p, q, '#bfe8ff'); this.f.bolt(p, q, '#5ab0ff', 0.05); P.burst('spark', 6, c, q.y, d, 6, { a: '#ffffff', b: '#5ab0ff', s: 0.2, life: 0.2 }); break }
+      case 'boom': this.light(a, b, '#ff9a3a', 55); this.f.ring(a, b, c + 0.8, '#fff0b0'); P.burst('puff', 16, a, Y(a, b) - 0.5, b, c * 5, { a: '#ffe27a', b: '#e0300a', s: 0.5, life: 0.42, drag: 3, up: 6, g: 2 }); P.burst('puff', 7, a, Y(a, b) - 0.4, b, c * 3, { a: '#5a5d64', b: '#2a2b30', s: 0.42, life: 0.8, drag: 3, up: 5, g: -1 }); this.shake = Math.max(this.shake, 0.32); break
+      case 'zap': { this.light(c, d, '#6ab8ff', 34); const p = this.at(a, b, 1.3), q = this.at(c, d, 0.9); this.f.bolt(p, q, '#bfe8ff'); this.f.bolt(p, q, '#5ab0ff', 0.05); P.burst('spark', 6, c, q.y, d, 6, { a: '#ffffff', b: '#5ab0ff', s: 0.2, life: 0.2 }); break }
       case 'dash': { P.burst('puff', 7, a === undefined ? 0 : b, Y(b, c) - 0.75, c, 4, { a: '#ffffff', b: foeCol(a), s: 0.26, life: 0.35, g: 0, up: 1.4, ang: Math.atan2(e[5] as number, e[4] as number) + Math.PI, spread: 1.1 }); break }
       case 'launch': { const t = F.tops[a]; this.f.ring(t.x, t.y, 2.4, '#ffffff'); P.burst('spark', 14, t.x, Y(t.x, t.y), t.y, 9, { a: '#ffffff', b: foeCol(a), life: 0.4 }); break }
-      case 'special': this.f.ring(b, c, 3.4, coreColor(this.tops[a].l.c), 0.5); this.f.ring(b, c, 2.2, '#ffffff', 0.35); P.burst('star', 12, b, Y(b, c), c, 7, { a: coreColor(this.tops[a].l.c), b: '#ffffff', s: 0.24, life: 0.6, vr: 6 }); this.shake = Math.max(this.shake, 0.25); break
+      case 'special': this.light(b, c, coreColor(this.tops[a].l.c), 65); this.f.ring(b, c, 3.4, coreColor(this.tops[a].l.c), 0.5); this.f.ring(b, c, 2.2, '#ffffff', 0.35); P.burst('star', 12, b, Y(b, c), c, 7, { a: coreColor(this.tops[a].l.c), b: '#ffffff', s: 0.24, life: 0.6, vr: 6 }); this.shake = Math.max(this.shake, 0.25); break
       case 'slam': this.f.ring(a, b, c, '#ffffff'); P.burst('puff', 14, a, Y(a, b) - 0.8, b, c * 2.6, { a: '#d8dade', b: '#8a8d94', s: 0.32, life: 0.5, drag: 3, up: 1.5, g: 0 }); this.shake = Math.max(this.shake, 0.3); break
       case 'pulse': this.f.ring(a, b, c, '#8ad0ff'); this.f.ring(a, b, c * 0.7, '#ffffff', 0.3); break
       case 'punch': P.burst('star', 7, b, Y(b, c), c, 8, { a: '#ffd23a', b: '#ffffff', s: 0.3, life: 0.4, vr: 8 }); this.shake = Math.max(this.shake, 0.35); break
@@ -243,7 +260,7 @@ export class FightView {
       case 'throw': this.f.ring(a, b, 2.4, '#ffd21f', 0.35); this.shake = 0.35; break
       case 'jet': this.shake = Math.max(this.shake, 0.12); break
       case 'rail': this.f.ring(b, c, 2, '#ffd21f', 0.3); P.burst('spark', 12, b, Y(b, c), c, 9, { a: '#ffd21f', b: '#ff5a0a', life: 0.35 }); break
-      case 'out': P.burst('puff', 22, b, Y(b, c) + 0.6, c, 8, { a: '#ffffff', b: foeCol(a), s: 0.42, life: 0.7, drag: 2, up: 9 }); P.burst('star', 14, b, Y(b, c) + 0.6, c, 10, { a: '#ffd21f', b: '#ffffff', s: 0.3, life: 0.9, up: 10, vr: 6 }); this.shake = 0.8; break
+      case 'out': this.light(b, c, '#ffffff', 70); P.burst('puff', 22, b, Y(b, c) + 0.6, c, 8, { a: '#ffffff', b: foeCol(a), s: 0.42, life: 0.7, drag: 2, up: 9 }); P.burst('star', 14, b, Y(b, c) + 0.6, c, 10, { a: '#ffd21f', b: '#ffffff', s: 0.3, life: 0.9, up: 10, vr: 6 }); this.shake = 0.8; break
       case 'end': { const t = F.tops[1 - a]; if (!(t.fl & FL.out)) { P.burst('square', 22, t.x, Y(t.x, t.y), t.y, 8, { a: foeCol(1 - a), b: '#ffffff', s: 0.22, life: 1, up: 9, vr: 9 }); this.f.ring(t.x, t.y, 4, '#ffffff', 0.6); this.shake = 0.6 } break }
     }
   }
@@ -293,6 +310,6 @@ export class FightView {
     }
     g.globalAlpha = 1
   }
-  dispose() { this.world.dispose(); this.key.dispose(); for (const m of [...this.marks, this.arrow]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } this.blob.dispose(); this.zoneGeo.dispose(); this.p.dispose(); this.f.dispose(); this.g.clearRect(0, 0, this.g.canvas.width, this.g.canvas.height); for (const t of this.tops) t.trail.dispose(); this.scene.environment = null }
+  dispose() { this.world.dispose(); this.air.dispose(); for (const m of Object.values(this.zoneMats)) m.dispose(); this.key.dispose(); for (const m of [...this.marks, this.arrow]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } this.blob.dispose(); this.zoneGeo.dispose(); this.p.dispose(); this.f.dispose(); this.g.clearRect(0, 0, this.g.canvas.width, this.g.canvas.height); for (const t of this.tops) t.trail.dispose(); this.scene.environment = null }
 }
 const rnd = () => Math.random() * 2 - 1

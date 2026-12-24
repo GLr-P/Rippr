@@ -31,10 +31,14 @@ async function measure(slot, per) {
 const save = () => fs.writeFileSync(new URL('../shared/balance.ts', import.meta.url), '// Written by scripts/balance.mjs. w weapon, a armor, t tip, c core, m chip.\nexport const POWER: Record<string, number> = ' + JSON.stringify(Object.fromEntries(Object.entries(power).sort().map(([k, v]) => [k, +v.toFixed(3)])), null, 1) + '\n')
 const show = (m) => Object.entries(m.rate).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v * 100)}`).join('  ')
 for (const slot of slots) {
+  const sum = {}; let kept = 0
   for (let i = 0; i < rounds; i++) {
-    const m = await measure(slot, PER), k = step[slot] * (i < rounds / 2 ? 1 : 0.5)
-    for (const [id, v] of Object.entries(m.rate)) power[slot + '.' + id] = Math.max(0.25, Math.min(3, (power[slot + '.' + id] ?? 1) * Math.exp(k * (goal(slot, id) - v))))
+    const m = await measure(slot, PER), k = step[slot] / (1 + i * 0.5)
+    for (const [id, v] of Object.entries(m.rate)) power[slot + '.' + id] = Math.max(0.12, Math.min(5, (power[slot + '.' + id] ?? 1) * Math.exp(k * (goal(slot, id) - v))))
+    // Random luck in one round shouldn't decide: use the average of the second half.
+    if (i >= rounds / 2) { kept++; for (const id of all[slot]) sum[id] = (sum[id] ?? 0) + Math.log(power[slot + '.' + id]) }
   }
+  for (const id in sum) power[slot + '.' + id] = Math.exp(sum[id] / kept)
   const m = await measure(slot, PER * 2)
   console.log(`${slot}: ${m.n} fights, ${m.t.toFixed(1)} s, ring-outs ${Math.round(m.ring * 100)}%\n  ${show(m)}`)
   if (rounds) console.log('  power', Object.entries(power).filter(([k]) => k.startsWith(slot + '.')).map(([k, v]) => k.slice(2) + ' ' + v.toFixed(2)).join('  '))
