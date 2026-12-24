@@ -82,6 +82,13 @@ const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
+    if (new URL(req.url).pathname.startsWith('/files/')) {
+      // While a new version spreads, a file can be missing for a few seconds and the page comes back instead. That must never be kept.
+      const r = await env.ASSETS.fetch(req)
+      if (r.headers.get('content-type')?.includes('text/html')) return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
+      const h = new Headers(r.headers); if (r.ok) h.set('cache-control', 'public, max-age=31536000, immutable')
+      return new Response(r.body, { status: r.status, headers: h })
+    }
     const path = new URL(req.url).pathname
     const room = path.match(/^\/ws\/([A-Z]{4})$/)?.[1]
     if (room) return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(req)

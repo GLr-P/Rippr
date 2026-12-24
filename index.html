@@ -12,6 +12,14 @@
 <meta property="og:title" content="%NAME%">
 <meta property="og:description" content="Build a spinning top, give it a weapon, and knock the other one out of the bowl.">
 <meta property="og:image" content="https://rippr.nanotechservices.workers.dev/card.png">
+<script>
+// A file can be missing for a few seconds after an update: try again, five times at most.
+addEventListener("error", (e) => {
+  const t = e.target, n = +(sessionStorage.retry || 0)
+  if (t && (t.tagName === "SCRIPT" || t.rel === "stylesheet") && n < 5) { sessionStorage.retry = n + 1; setTimeout(() => location.reload(), 1500) }
+}, true)
+addEventListener("load", () => { if (document.querySelector("nav")) sessionStorage.removeItem("retry") })
+</script>
 <link rel="icon" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
