@@ -41,10 +41,10 @@ async function campaign() {
   let was = await look(); await p.locator('.tile', { hasText: 'Sledgehammer' }).first().click(); check((await look()) !== was, 'a weapon can be put on'); await p.waitForTimeout(500); await p.screenshot({ path: 'shots/e2e-hammer.png' })
   await p.evaluate(() => { window.app.s.coins += 3000; window.app.s.scrap += 50; window.app.changed() })
   await p.getByRole('button', { name: /Upgrade to level 2/ }).click(); check((await p.evaluate(() => window.app.s.own['w.hammer'])) === 2, 'a part can be upgraded')
-  await p.getByRole('button', { name: 'Shop' }).click(); await p.getByRole('button', { name: 'All parts' }).click(); await p.locator('.tile', { hasText: 'Spear' }).first().click(); await p.getByRole('button', { name: /^Buy/ }).click(); check(await p.evaluate(() => !!window.app.s.own['w.spear']), 'a chosen part can be bought')
+  await p.getByRole('button', { name: 'Shop' }).click(); await p.getByRole('button', { name: 'All parts' }).click(); const [want, name] = await p.evaluate(() => [['w.spear', 'Spear'], ['w.flail', 'Flail'], ['w.bow', 'Bow']].find(([k]) => !window.app.s.own[k])); await p.locator('.tile', { hasText: name }).first().click(); await p.getByRole('button', { name: /^Buy/ }).click(); check(await p.evaluate((k) => !!window.app.s.own[k], want), 'a chosen part can be bought')
   await p.getByRole('button', { name: 'Settings' }).click(); await p.getByRole('button', { name: 'Get a code' }).click(); const code = (await p.locator('.sheet .code').textContent()).trim(); check(/^[A-Z0-9]{8}$/.test(code), 'a save code is made')
-  await p.reload(); await p.waitForSelector('nav'); check(await p.evaluate(() => !!window.app.s.own['w.spear'] && window.app.s.beaten === 1), 'progress survives a reload')
-  const q = await open('second device', false); await q.getByRole('button', { name: 'Settings' }).click(); await q.getByLabel('Save code').fill(code); await q.getByRole('button', { name: 'Load' }).click(); await q.waitForFunction(() => window.app.s.beaten === 1 && window.app.s.own['w.spear']); ok('the save code works on another device')
+  await p.reload(); await p.waitForSelector('nav'); check(await p.evaluate((k) => !!window.app.s.own[k] && window.app.s.beaten === 1, want), 'progress survives a reload')
+  const q = await open('second device', false); await q.getByRole('button', { name: 'Settings' }).click(); await q.getByLabel('Save code').fill(code); await q.getByRole('button', { name: 'Load' }).click(); await q.waitForFunction((k) => window.app.s.beaten === 1 && window.app.s.own[k], want); ok('the save code works on another device')
   await p.context().close(); await q.context().close()
 }
 async function online() {
