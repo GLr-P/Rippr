@@ -1,0 +1,21 @@
+name = "rippr"
+main = "server/worker.ts"
+compatibility_date = "2026-10-01"
+
+[assets]
+directory = "dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/ws/*", "/save", "/save/*"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "LOCKERS"
+class_name = "Locker"
+
+# The SQLite kind is the one that works on Cloudflare's free plan.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room", "Locker"]

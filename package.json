@@ -1,0 +1,29 @@
+{
+  "name": "rippr",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite build && wrangler dev --port 5197",
+    "test": "vitest run",
+    "balance": "node scripts/balance.mjs",
+    "progress": "node scripts/progress.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "ship": "npm run build && npm test && wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "preact": "^11.3.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

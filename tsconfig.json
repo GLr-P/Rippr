@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "strict": true, "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"], "jsx": "react-jsx", "jsxImportSource": "preact", "skipLibCheck": true,
+    "types": ["vite/client"], "noUnusedLocals": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true
+  },
+  "include": ["src", "shared", "server/match.ts", "test"]
+}
