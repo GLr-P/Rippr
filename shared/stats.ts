@@ -24,7 +24,7 @@ export interface Loadout {
   up?: { hp?: number; atk?: number; def?: number; chg?: number; kb?: number; spd?: number }
 }
 
-export const BASE_HP = 140
+export const BASE_HP = 122
 export const MAX_LEVEL = 10
 export const weaponLv = (l: number) => 1 + 0.07 * (l - 1)
 export const gearLv = (l: number) => 1 + 0.09 * (l - 1)
@@ -32,7 +32,7 @@ export const gearLv = (l: number) => 1 + 0.09 * (l - 1)
 export const HP_PER_LEVEL = 0.012
 
 const weaponGives: Record<string, Partial<Stats>> = {
-  shield: { def: 0.03 }, mirror: { thorns: 0.32, def: 0.1 }, anchor: { mass: 0.25, grip: 0.3 },
+  shield: { def: 0.03 }, mirror: { thorns: 0.24, def: 0.03 }, anchor: { mass: 0.25, grip: 0.3 },
   leech: { spd: 0.08 }, slinger: { spd: 0.08 }, glove: { mass: 0.06 }, clock: { def: 0.05 },
 }
 

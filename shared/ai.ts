@@ -36,7 +36,7 @@ export class Bot {
     if (t.dash < 1) return
     // Save itself when it's about to fly out.
     const R = Math.hypot(t.x, t.y) || 1, vr = (t.vx * t.x + t.vy * t.y) / R
-    if (R > w.arena.R * 0.55 && vr > 7.5 && r() < 0.15 + 0.75 * k) { w.dash(this.i, -t.x, -t.y); return }
+    if (R > w.arena.R * 0.55 && vr > 9 && r() < 0.15 + 0.75 * k) { w.dash(this.i, -t.x, -t.y); return }
     // Get out of a hot middle or a puddle.
     if (f.ghost > 0 || f.guard > 0.4) return
     const shy = RANGED.has(t.l.w)

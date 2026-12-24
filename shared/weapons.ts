@@ -86,7 +86,7 @@ export const WEAPONS: Record<string, Weapon> = {
     },
   },
   drill: {
-    name: 'Ram Drill', r: 1, kind: 'Heavy', text: 'Points at them and pushes. Damage grows with your own speed and ignores armor.', blades: [at(0, 1, 1.95, 0.26)], aimed: true, rot: 5, dmg: 1, kb: 2.2, cd: 0.3, fx: { pierce: true },
+    name: 'Ram Drill', r: 1, kind: 'Heavy', text: 'Points at them and pushes. Damage grows with your own speed and ignores armor.', blades: [at(0, 1, 1.95, 0.26)], aimed: true, rot: 5, dmg: 0.55, kb: 1.6, cd: 0.34, fx: { pierce: true },
     scale: (_w, me) => 1 + Math.hypot(me.vx, me.vy) * 0.62,
     tick: (w, me, _f, dt) => { if (w.aim(me, 5, dt) < 0.35) { me.vx += Math.cos(me.a) * 4 * dt; me.vy += Math.sin(me.a) * 4 * dt } },
   },
@@ -190,10 +190,10 @@ export const WEAPONS: Record<string, Weapon> = {
 
   // ---- fields ----
   shield: { name: 'Tower Shield', r: 0, kind: 'Field', text: 'Sends shots back, shoves on contact and takes the edge off all damage.', blades: [plate(0, 1.45, 0.95, 0.13)], aimed: true, rot: 5, dmg: 3, kb: 3.6, cd: 0.7, reflects: true, parryKb: 2, tick: (w, me, _f, dt) => { w.aim(me, 5, dt) } },
-  mirror: { name: 'Mirror Plates', r: 2, kind: 'Field', text: 'Three plates that bounce shots, and a third of every hit goes back.', blades: [plate(0, 1.35, 0.5, 0.1), plate(120, 1.35, 0.5, 0.1), plate(240, 1.35, 0.5, 0.1)], rot: 3.2, dmg: 2.6, kb: 3, cd: 0.45, reflects: true },
+  mirror: { name: 'Mirror Plates', r: 2, kind: 'Field', text: 'Three plates that bounce shots, and a quarter of every hit goes back.', blades: [plate(0, 1.35, 0.5, 0.1), plate(120, 1.35, 0.5, 0.1), plate(240, 1.35, 0.5, 0.1)], rot: 3.2, dmg: 2.6, kb: 3, cd: 0.45, reflects: true },
   torch: {
     name: 'Flamethrower', r: 1, kind: 'Field', text: 'Breathes fire in front. The burn keeps going for a moment.', blades: [at(0, 1, 1.5, 0.2)], aimed: true, rot: 3.4, dmg: 0, kb: 0, cd: 0,
-    tick: (w, me, foe, dt) => { const off = w.aim(me, 3, dt); me.t1 -= dt; me.n = w.dist(me) < 4.6 * me.reach && off < 0.9 ? 1 : 0; if (me.n && off < 0.42) { w.strike(me, foe, 4.6 * dt, 0, 0, {}, 'shot'); if (me.t1 <= 0) { me.t1 = 0.3; w.status(me, foe, { burn: 2.6 }, me.s.weaponPw) } } },
+    tick: (w, me, foe, dt) => { const off = w.aim(me, 3, dt); me.t1 -= dt; me.n = w.dist(me) < 4.6 * me.reach && off < 0.9 ? 1 : 0; if (me.n && off < 0.42) { w.strike(me, foe, 4 * dt, 0, 0, {}, 'shot'); if (me.t1 <= 0) { me.t1 = 0.3; w.status(me, foe, { burn: 2.6 }, me.s.weaponPw) } } },
   },
   tesla: { name: 'Tesla Coil', r: 1, kind: 'Field', text: 'Shocks anything close, with a short stun.', blades: [at(0, 1, 1.3, 0.2), at(180, 1, 1.3, 0.2)], rot: 3, dmg: 1, kb: 1, cd: 0.6, tick: (w, me, foe, dt) => { me.t1 -= dt * me.s.rot; if (me.t1 <= 0 && w.dist(me) < 4.3 * (0.6 + 0.4 * me.reach) && foe.ghost <= 0) { me.t1 = 1.15; w.ev.push(['zap', me.x, me.y, foe.x, foe.y]); w.strike(me, foe, 4, 0.6, w.angTo(me), { stun: 0.16 }, 'shot') } } },
   magnet: { name: 'Electromagnet', r: 1, kind: 'Field', text: 'Drags them in, then flips and blasts them away.', blades: [at(-35, 1, 1.45, 0.22), at(35, 1, 1.45, 0.22)], aimed: true, rot: 5, dmg: 0, kb: 0, cd: 0, noParry: true, tick: (w, me, foe, dt) => { w.aim(me, 5, dt); const d = w.dist(me), a = w.angTo(me); if (every(me, dt, 2.3)) { if (d < 4.4) { w.ev.push(['pulse', me.x, me.y, 4.4]); w.strike(me, foe, 5.5, 9.5, a) } } else if (d < 8 && foe.ghost <= 0) { const v = (9 * dt) / foe.s.mass; foe.vx -= Math.cos(a) * v; foe.vy -= Math.sin(a) * v } } },

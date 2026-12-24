@@ -19,7 +19,7 @@ export function Hud() {
     a.onFrame = (fr) => {
       const T = [fr.tops[me], fr.tops[1 - me]]
       T.forEach((t, i) => { const u = Math.max(0, t.hp / t.max); lag[i] = Math.max(u, lag[i] - 0.006); hp[i].style.width = u * 100 + '%'; lg[i].style.width = lag[i] * 100 + '%' })
-      const over = fr.t > OVERTIME; clock.textContent = over ? 'Overtime' : String(Math.ceil(OVERTIME - fr.t)); clock.classList.toggle('over', over)
+      const over = fr.t > OVERTIME; clock.textContent = over ? 'Overtime' : String(Math.ceil(OVERTIME - fr.t)); clock.classList.toggle('late', over)
       spec.style.setProperty('--m', String(T[0].meter)); spec.classList.toggle('on', T[0].meter >= 1)
       fill.forEach((u, i) => { const v = Math.max(0, Math.min(1, T[0].dash - i)); u.style.width = v * 100 + '%'; u.style.background = v >= 1 ? '#ffc91f' : '#fff' })
       const m = box.current?.querySelector<HTMLElement>('.meter i'); if (m) m.style.left = a.power * 100 + '%'

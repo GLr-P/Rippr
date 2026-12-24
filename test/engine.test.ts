@@ -58,3 +58,21 @@ test('tuning files are complete and stay within limits', () => {
   for (const [s, all] of [['w', WEAPONS], ['a', ARMORS], ['t', TIPS], ['c', CORES]] as const) for (const id of Object.keys(all)) { const p = POWER[`${s}.${id}`]; expect(p, `${s}.${id}`).toBeGreaterThanOrEqual(0.25); expect(p).toBeLessThanOrEqual(3) }
   expect(STRENGTH).toHaveLength(STAGES)
 })
+
+test('nobody can camp by the rim', () => {
+  const run = (foe: Loadout, arena: string, skill: number, name: string) => {
+    let edge = 0, n = 0, longest = 0
+    for (let s = 1; s <= 8; s++) {
+      const w = new World(base(), foe, ARENAS[arena], s * 7), bots = [new Bot(0, 0.6, () => w.rnd()), new Bot(1, skill, () => w.rnd())]
+      bots.forEach((x) => x.launch(w))
+      for (let stay = 0; !w.result && w.t < 60; n++) {
+        bots.forEach((x) => x.act(w, DT)); w.step(); w.ev.length = 0
+        if (Math.hypot(w.tops[1].x, w.tops[1].y) > w.arena.R * 0.72) { edge++; stay += DT; longest = Math.max(longest, stay) } else stay = 0
+      }
+    }
+    expect(edge / n, name + ' share of the fight by the rim').toBeLessThan(0.5)
+    expect(longest, name + ' longest stay by the rim').toBeLessThan(5)
+  }
+  for (const t of Object.keys(TIPS)) for (const a of ['classic', 'drain']) run({ ...base(), t }, a, 0.5, t + ' in ' + a)
+  const pickle = foeAt(1); run(pickle.l, 'classic', pickle.skill, pickle.name)
+}, 60000)

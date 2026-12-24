@@ -94,7 +94,9 @@ export interface Tip {
 type V = { x: number; y: number }
 const add = (v: V, x: number, y: number, k: number) => { const d = Math.hypot(x, y) || 1e-6; v.x += (x / d) * k; v.y += (y / d) * k }
 const seek = (t: Top, f: Top, v: V, k: number, lead = 0.25) => add(v, f.x + f.vx * lead - t.x, f.y + f.vy * lead - t.y, k)
-const ring = (t: Top, v: V, r: number, k: number) => { const d = Math.hypot(t.x, t.y) || 1e-6; add(v, (-t.y / d) * t.spin, (t.x / d) * t.spin, k); add(v, t.x, t.y, k * Math.max(-1, Math.min(1, (r - d) / 2))) }
+/** Laps stop speeding up here. Without a limit a top swings out to the rim and stays there. */
+const LAP = 11
+const ring = (t: Top, v: V, r: number, k: number) => { const d = Math.hypot(t.x, t.y) || 1e-6; const along = ((-t.y * t.vx + t.x * t.vy) / d) * t.spin, go = Math.max(0, 1 - Math.max(0, along) / LAP); v.x += (-t.y / d) * t.spin * k * go; v.y += (t.x / d) * t.spin * k * go; add(v, t.x, t.y, k * Math.max(-1, Math.min(1, (r - d) / 2))) }
 const roam = (w: World, t: Top, v: V, k: number, dt: number) => { t.tipT -= dt; if (t.tipT <= 0) { t.tipT = 0.5 + w.rnd() * 0.8; t.tipN = -w.rnd() * 6.28 } v.x += Math.cos(t.tipN) * k; v.y += Math.sin(t.tipN) * k }
 
 export const TIPS: Record<string, Tip> = {
@@ -102,7 +104,7 @@ export const TIPS: Record<string, Tip> = {
   flat: { name: 'Flat', r: 0, text: 'Fast and wild all over the bowl.', power: 15, drag: 0.45, s: { atk: 0.05, kb: 0.1 }, drive: (w, t, f, v, dt) => { roam(w, t, v, 0.8, dt); seek(t, f, v, 0.45) } },
   point: { name: 'Needle', r: 0, text: 'Holds the middle and saves its spin.', power: 8, drag: 0.8, s: { hpx: 0.08, grip: 0.1 }, drive: (_w, t, f, v) => { add(v, -t.x, -t.y, Math.min(1, Math.hypot(t.x, t.y) / 2)); seek(t, f, v, 0.25) } },
   hunter: { name: 'Hunter', r: 1, text: 'Goes straight for them, always.', power: 13, drag: 0.55, drive: (_w, t, f, v) => seek(t, f, v, 1, 0.3) },
-  orbit: { name: 'Orbit', r: 0, text: 'Runs laps around the bowl.', power: 12, drag: 0.4, s: { kb: 0.06 }, drive: (_w, t, f, v) => { ring(t, v, 4.2, 0.9); seek(t, f, v, 0.25) } },
+  orbit: { name: 'Orbit', r: 0, text: 'Runs a short lap, then cuts across at them.', power: 12, drag: 0.4, s: { kb: 0.06 }, drive: (_w, t, f, v, dt) => { t.tipT = (t.tipT + dt) % 2.6; if (t.tipT < 1.2) { ring(t, v, 3.6, 0.9); seek(t, f, v, 0.2) } else seek(t, f, v, 1.1) } },
   rubber: { name: 'Rubber', r: 1, text: 'The strongest push, but it wears down spin.', power: 19, drag: 0.85, s: { hpx: -0.09, kb: 0.05 }, drive: (w, t, f, v, dt) => { seek(t, f, v, 0.75); roam(w, t, v, 0.4, dt) } },
   dodger: { name: 'Dodger', r: 1, text: 'Keeps its distance. Good with anything that shoots.', power: 12, drag: 0.5, drive: (_w, t, f, v) => { const d = Math.hypot(f.x - t.x, f.y - t.y); if (d < 5) seek(t, f, v, -0.9, 0.2); ring(t, v, 4, 0.5) } },
   pogo: { name: 'Pogo', r: 2, text: 'Hops every few seconds and lands with a thump.', power: 10, drag: 0.45, drive: (_w, t, f, v, dt) => { seek(t, f, v, 0.8); t.tipT -= dt; if (t.tipT <= 0 && t.z <= 0 && Math.hypot(t.x, t.y) < 5.6) { t.tipT = 2.4; t.vz = 9.5; t.tipN = 1 } } },

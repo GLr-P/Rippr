@@ -27,6 +27,10 @@ async function play(p, stop, max = 120_000) {
 async function campaign() {
   const p = await open('campaign', true)
   check((await p.textContent('.logo')) === (await p.title()).split(' ')[0].replace(/[,:]$/, ''), 'the name shows')
+  await p.evaluate(() => { const { app } = window; app.campaign(0); app.fight.launch(0, 0.5); app.fight.w.t = 36; for (const t of app.fight.w.tops) t.guard = 9 })
+  await p.waitForFunction(() => document.querySelector('.clock')?.textContent === 'Overtime'); await p.screenshot({ path: 'shots/e2e-overtime.png' })
+  check(await p.evaluate(() => { const w = (q) => [...document.querySelectorAll(q)].map((e) => e.getBoundingClientRect().width); return w('.clock')[0] < 110 && Math.min(...w('.hp')) > 80 }), 'the bars and clock keep their size in overtime')
+  await p.evaluate(() => window.app.quit())
   let won = false
   for (let i = 0; i < 8 && !won; i++) {
     if (i) await p.getByRole('button', { name: 'Try again' }).click(); else await p.getByRole('button', { name: 'Fight', exact: true }).click()

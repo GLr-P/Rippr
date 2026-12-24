@@ -7,8 +7,12 @@ import type { Stats, Loadout } from './stats.ts'
 import { statsOf } from './stats.ts'
 
 export const DT = 1 / 120
-export const OVERTIME = 45
-export const DASH_SPEED = 8.5
+/** Weapon hits land less often and count for more. */
+const HEAVY = 2.3
+/** How hard every tip drives. */
+const PACE = 1.45
+export const OVERTIME = 35
+export const DASH_SPEED = 10.0
 
 /** What a hit does besides damage. Numbers are amounts before the attacker's power. */
 export interface Fx { poison?: number; burn?: number; bleed?: number; chill?: number; stun?: number; heal?: number; pierce?: boolean }
@@ -34,7 +38,7 @@ export interface Top {
   /** Weapon memory: reach bonus, damage bonus, timers. */
   reach: number; grow: number; t1: number; t2: number; n: number; hist: number[]
   first: boolean; combo: number; comboT: number; spare: boolean; edge: boolean
-  want: { x: number; y: number }; tipT: number; tipN: number
+  want: { x: number; y: number }; wall: number; tipT: number; tipN: number
   /** Totals for the result screen and the balance tools. */
   dealt: number; healed: number; parries: number
 }
@@ -90,13 +94,13 @@ export class World {
       dash: 2, dashT: 0, meter: s.start, loose: 0, stun: 0, chill: 0, chillT: 0, poison: 0, poisonT: 0, burn: 0, burnT: 0, bleed: 0, bleedT: 0,
       tar: 0, ghost: 0, guard: 0, haste: 0, size: 1, sizeT: 0, held: 0, out: false, hitCd: 0, parryCd: 0,
       reach: 1 + s.reach, grow: 0, t1: 1, t2: 0, n: 0, hist: [], first: true, combo: 0, comboT: 0, spare: s.spare > 0, edge: s.edge > 0,
-      want: { x: 0, y: 0 }, tipT: 0, tipN: 0, dealt: 0, healed: 0, parries: 0,
+      want: { x: 0, y: 0 }, wall: 0, tipT: 0, tipN: 0, dealt: 0, healed: 0, parries: 0,
     }
   }
 
   /** ang: direction, power 0..1 (1 is a perfect launch). */
   launch(i: number, ang: number, power: number) {
-    const t = this.tops[i], v = 5 + 6 * power
+    const t = this.tops[i], v = 6 + 7 * power
     t.vx = Math.cos(ang) * v
     t.vy = Math.sin(ang) * v
     t.meter = Math.min(1, t.meter + 0.25 * power)
@@ -271,8 +275,8 @@ export class World {
 
   private timers(t: Top, dt: number) {
     const s = t.s
-    t.dash = Math.min(s.dashes, t.dash + (dt / 2.4) * s.chg)
-    t.meter = Math.min(1, t.meter + (dt / 22) * s.chg)
+    t.dash = Math.min(s.dashes, t.dash + (dt / 2) * s.chg)
+    t.meter = Math.min(1, t.meter + (dt / 15) * s.chg)
     for (const k of ['dashT', 'loose', 'stun', 'tar', 'ghost', 'guard', 'haste', 'held', 'hitCd', 'parryCd'] as const) if (t[k] > 0) t[k] -= dt
     if (t.sizeT > 0) { t.sizeT -= dt; if (t.sizeT <= 0) t.size = 1 }
     if ((t.comboT -= dt) <= 0) t.combo = 0
@@ -296,24 +300,30 @@ export class World {
     let ax = -A.k * t.x, ay = -A.k * t.y
     if (A.swirl) { ax += (-t.y / r) * A.swirl * Math.min(1, r / 4); ay += (t.x / r) * A.swirl * Math.min(1, r / 4) }
     if (A.tilt) { ax += Math.cos(this.t * 0.7) * A.tilt; ay += Math.sin(this.t * 0.7) * A.tilt }
+    // Nobody gets to camp by the rim: after a moment up there the slope wins. A top that was just hit still flies.
+    t.wall = r > A.R * 0.66 ? Math.min(2.5, t.wall + dt) : Math.max(0, t.wall - dt * 1.5)
+    const tired = t.loose > 0 ? 0 : Math.max(0, t.wall - 0.5)
+    // Overtime pulls both tops together.
+    const pull = tired * 14 + Math.max(0, Math.min(6, this.t - OVERTIME))
+    ax -= (t.x / r) * pull * Math.min(1, r / 2); ay -= (t.y / r) * pull * Math.min(1, r / 2)
     const tip = TIPS[t.l.t]
     const slow = (1 - t.chill) * (t.tar > 0 ? 0.5 : 1)
     if (t.stun <= 0 && t.hp > 0 && t.held <= 0) {
       const f = this.foe(t), spd = t.s.spd * slow * (0.8 + 0.2 * (t.hp / t.max)) * (t.haste > 0 ? 1.6 : 1)
       t.want.x = 0; t.want.y = 0
       tip.drive(this, t, f, t.want, dt)
-      ax += t.want.x * tip.power * spd
-      ay += t.want.y * tip.power * spd
+      ax += t.want.x * tip.power * PACE * spd
+      ay += t.want.y * tip.power * PACE * spd
       // A spinning top leans into its spin, which bends its path.
       const c = 0.34 * t.spin * (1 - 0.6 * (t.dashT > 0 ? 1 : 0))
       ax += -t.vy * c; ay += t.vx * c
     }
     const sp = Math.hypot(t.vx, t.vy)
     const air = t.z > 0.05
-    const drag = air ? 0 : (tip.drag * A.fric * (1 + sp * 0.035) + (t.tar > 0 ? 1.6 : 0)) * (t.dashT > 0 ? 0.4 : 1) * (t.loose > 0 ? 0.55 : 1)
+    const drag = air ? 0 : (tip.drag * A.fric * (1 + sp * 0.035) + (t.tar > 0 ? 1.6 : 0) + tired * 1.2) * (t.dashT > 0 ? 0.4 : 1) * (t.loose > 0 ? 0.55 : 1)
     t.vx += (ax - t.vx * drag) * dt
     t.vy += (ay - t.vy * drag) * dt
-    const top = 24, v = Math.hypot(t.vx, t.vy)
+    const top = 28, v = Math.hypot(t.vx, t.vy)
     if (v > top) { t.vx *= top / v; t.vy *= top / v }
     t.x += t.vx * dt
     t.y += t.vy * dt
@@ -346,7 +356,7 @@ export class World {
     }
     for (const [me, foe] of [[a, b], [b, a]] as const) if (me.stun <= 0 && me.hp > 0) WEAPONS[me.l.w].touch?.(this, me, foe)
     if (a.hitCd > 0 || held) return
-    a.hitCd = b.hitCd = 0.14
+    a.hitCd = b.hitCd = 0.32
     // Spinning edges grab each other: a sideways kick, plus each top's own punch.
     const hard = Math.max(0, vn), side = (0.8 + hard * 0.09) * (a.spin === b.spin ? 1 : 0.6)
     a.vx += ny * side; a.vy -= nx * side
@@ -354,11 +364,11 @@ export class World {
     const ang = Math.atan2(ny, nx)
     this.ev.push(['body', a.x + nx * a.size, a.y + ny * a.size, hard])
     const am = a.dashT > 0 ? 1.7 + a.s.ram : 1, bm = b.dashT > 0 ? 1.7 + b.s.ram : 1
-    const pa = a.dashT > 0 ? 1.3 + a.s.ram * 0.45 : 1, pb = b.dashT > 0 ? 1.3 + b.s.ram * 0.45 : 1, bump = 0.9 + Math.min(16, hard) * 0.08
+    const pa = a.dashT > 0 ? 1.3 + a.s.ram * 0.45 : 1, pb = b.dashT > 0 ? 1.3 + b.s.ram * 0.45 : 1, bump = 1.3 + Math.min(16, hard) * 0.1
     this.push(a, b, ang, bump * pa)
     this.push(b, a, ang + Math.PI, bump * pb)
-    this.hurt(a, b, (0.35 + hard * 0.16) * am, 'body')
-    this.hurt(b, a, (0.35 + hard * 0.16) * bm, 'body')
+    this.hurt(a, b, (0.7 + hard * 0.28) * am, 'body')
+    this.hurt(b, a, (0.7 + hard * 0.28) * bm, 'body')
     if (a.dashT > 0) a.dashT = 0
     if (b.dashT > 0) b.dashT = 0
     if (a.s.jolt && this.rnd() < a.s.jolt) this.stun(b, 0.4)
@@ -425,11 +435,11 @@ export class World {
         const p = segs[n]
         const [px, py, u] = near(p, foe.x, foe.y)
         if (Math.hypot(foe.x - px, foe.y - py) < foe.size + p[4] && foe.ghost <= 0) {
-          me.t2 = w.cd
+          me.t2 = w.cd * HEAVY
           const away = Math.atan2(foe.y - me.y, foe.x - me.x), sweep = away + (Math.PI / 2) * Math.sign(me.rot || 1)
           const ang = Math.atan2(Math.sin(away) * 0.8 + Math.sin(sweep) * 0.35, Math.cos(away) * 0.8 + Math.cos(sweep) * 0.35)
           const mul = w.scale ? w.scale(this, me, foe, u) : 1
-          const d = this.strike(me, foe, (w.dmg + me.grow) * mul, w.kb, ang, w.fx)
+          const d = this.strike(me, foe, (w.dmg + me.grow) * mul * HEAVY, w.kb * 1.3, ang, w.fx)
           this.ev.push(['cut', px, py, d])
           if (d > 0 || foe.guard <= 0) w.on?.(this, me, foe, d)
           break
@@ -539,6 +549,8 @@ export class World {
     need *= 0.72 + 0.75 * (t.hp / t.max)
     if (this.pocket(Math.atan2(t.y, t.x))) need *= 0.74
     if (t.guard > 0) need *= 2
+    // No ring-outs before the fight has started properly.
+    need *= 1 + 0.6 * Math.max(0, 1 - this.t / 6)
     if (vr > need || (t.z > 1.2 && vr > 0)) {
       if (t.edge) { t.edge = false; t.vx = -nx * 9; t.vy = -ny * 9; t.x = nx * lim; t.y = ny * lim; t.guard = 0.5; t.loose = 0; this.ev.push(['save', t.i, t.x, t.y]); return }
       t.out = true
